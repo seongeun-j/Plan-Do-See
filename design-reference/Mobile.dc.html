@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Plan-Do-See 다이어리 – 모바일 오늘</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Noto+Sans+KR:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{opacity:.8}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: #F4F1E6; color: #1E2621; font-family: Inter, 'Noto Sans KR', system-ui, sans-serif; font-size: 14px">
+<div style="padding: 22px 20px 0; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: flex-start">
+<div style="flex: 1">
+<h1 style="margin: 0; font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05">12월 16일</h1>
+<div style="font-size: 30px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; color: #7C877F">할 일 5개</div>
+</div>
+<button aria-label="설정" style="width: 44px; height: 44px; border-radius: 22px; border: 1px solid #DDD7C3; background: #FFFFFF; color: #1E2621">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"></path></svg></button>
+</div>
+<div style="font-size: 11px; line-height: 1.45; color: #58635C">지금은 로그인이 없어 링크를 아는 사람은 누구나 볼 수 있습니다. 남이 봐도 괜찮은 내용만 넣으세요.</div>
+<div style="display: flex; gap: 4px; border-top: 2px solid #1E2621; padding-top: 8px">
+<sc-for list="{{dates}}" as="d" hint-placeholder-count="7">
+<div style="flex: 1; text-align: center; padding: 5px 0; border-radius: 10px; background: {{d.bg}}"><div style="font-size: 10px; color: {{d.sub}}">{{d.w}}</div><div style="font-size: 15px; font-weight: 700; color: {{d.fg}}">{{d.n}}</div></div>
+</sc-for>
+</div>
+<div style="display: flex; gap: 10px">
+<div style="flex: 1.2; border-radius: 20px; padding: 14px; background: #52796C; color: #FFFFFF">
+<div style="font-size: 12px; opacity: 0.8">지금 하는 중</div>
+<div style="font-size: 13px; font-weight: 600; margin-top: 2px">알고리즘 문제 3개</div>
+<div style="font-size: 36px; font-weight: 700; letter-spacing: -0.03em; margin-top: 14px; font-variant-numeric: tabular-nums">42:10</div>
+</div>
+<div style="flex: 1; border-radius: 20px; padding: 14px; background: #C3C0AA; display: flex; flex-direction: column">
+<div style="font-size: 12px; color: #3A4038">다음</div>
+<div style="font-size: 13px; font-weight: 600; margin-top: 2px">읽던 책 30쪽</div>
+<div style="margin-top: auto; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums">22:30</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{tasks}}" as="t" hint-placeholder-count="5">
+<div style="display: flex; gap: 12px; align-items: center; border-radius: 14px; padding: 10px 12px; background: #FFFFFF; border: 1px solid #DDD7C3">
+<div style="width: 46px; flex: none; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums">{{t.time}}</div>
+<div style="width: 2px; align-self: stretch; flex: none; background: {{t.c}}"></div>
+<div style="flex: 1; min-width: 0"><div style="font-size: 13px; font-weight: 600; text-decoration: {{t.deco}}; opacity: {{t.op}}">{{t.title}}</div><div style="font-size: 11px; color: {{t.noteColor}}">{{t.note}}</div></div>
+<span style="width: 22px; height: 22px; flex: none; border-radius: 7px; box-sizing: border-box; text-align: center; font-size: 12px; line-height: 19px; color: #FFFFFF; border: 1.5px solid {{t.ring}}; background: {{t.fill}}">{{t.mark}}</span>
+</div>
+</sc-for>
+</div>
+</div>
+<nav style="position: absolute; left: 16px; right: 16px; bottom: 22px; display: flex; align-items: center; gap: 8px">
+<div style="flex: 1; display: flex; align-items: center; justify-content: space-around; height: 56px; border-radius: 28px; background: #1E2621">
+<sc-for list="{{tabs}}" as="b" hint-placeholder-count="4">
+<a href="#" style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 52px; min-height: 44px; text-decoration: none; font-size: 11px; color: {{b.c}}; font-weight: {{b.fw}}">{{b.label}}</a>
+</sc-for>
+</div>
+<button aria-label="새 기록" style="width: 56px; height: 56px; border-radius: 28px; border: 0; background: #52796C; color: #FFFFFF; font-size: 26px">+</button>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const tc = { 공부: '#5B7FA6', 운동: '#4E8A63', 업무: '#B57A35', 개인: '#A86A80' };
+    const t = (time, title, tag, note, o) => { const x = o || {}; return { time, title, note, c: tc[tag],
+      ring: x.done ? '#52796C' : (x.warn ? '#A8432C' : '#58635C'), fill: x.done ? '#52796C' : 'transparent', mark: x.done ? '✓' : '',
+      deco: x.done ? 'line-through' : 'none', op: x.done ? 0.5 : 1, noteColor: x.warn ? '#A8432C' : '#58635C' }; };
+    return {
+      dates: [['14', '월'], ['15', '화'], ['16', '수'], ['17', '목'], ['18', '금'], ['19', '토'], ['20', '일']].map(([n, w]) => ({ n, w,
+        bg: n === '16' ? '#52796C' : 'transparent', fg: n === '16' ? '#FFFFFF' : '#1E2621', sub: n === '16' ? '#FFFFFF' : '#58635C' })),
+      tasks: [
+        t('07:00', '30분 러닝', '운동', '운동 · 30분', { done: true }),
+        t('어제', '그래프 탐색 개념 정리', '공부', '어제까지였어요', { warn: true }),
+        t('13:00', '과제 6 스키마 설계', '업무', '막힘 · 테이블 관계', { warn: true }),
+        t('20:00', '알고리즘 문제 3개 풀기', '공부', '지금 하는 중'),
+        t('22:30', '읽던 책 30쪽', '개인', '개인 · 40분')
+      ],
+      tabs: ['오늘', '캘린더', '계획', '돌아보기'].map((label, i) => ({ label, c: i === 0 ? '#FFFFFF' : '#A9B3AB', fw: i === 0 ? 700 : 500 }))
+    };
+  }
+}
+</script>
+</body>
+</html>
