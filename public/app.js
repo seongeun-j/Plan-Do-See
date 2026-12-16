@@ -129,6 +129,14 @@ function renderSide() {
     nav.appendChild(h('button', { type: 'button', class: 'nav-btn', 'aria-current': state.view === id ? 'page' : null, onClick: () => go(id) },
       icon(d), h('span', null, label), h('span', { class: 'nav-count' }, n || '')));
   }
+  // 폰 폭 아래 탭바 (모바일 시안: 오늘 / 캘린더 / 계획 / 돌아보기 + 새 기록)
+  const tabs = [['today', '오늘'], ['week', '캘린더'], ['plan', '계획'], ['diary', '돌아보기']];
+  $('tabbar').replaceChildren(
+    h('div', { class: 'tabbar-pill' }, tabs.map(([id, label]) => {
+      const d = NAV.find((n) => n[0] === id)[2];
+      return h('button', { type: 'button', class: 'tab-btn', 'aria-current': state.view === id ? 'page' : null, onClick: () => go(id) }, icon(d), h('span', null, label));
+    })),
+    h('button', { type: 'button', class: 'tab-plus', 'aria-label': '새 기록', onClick: newRecordMenu }, '+'));
   const sp = $('spaces'); sp.replaceChildren();
   for (const s of state.spaces) {
     const on = state.view === 'space' && state.spaceId === s.id;
@@ -142,7 +150,13 @@ async function refreshSpaces() {
   state.spaces = b.spaces; state.today = b.today; state.counts = b.counts; renderSide();
 }
 
+function setMenu(open) {
+  document.querySelector('.side').classList.toggle('open', open);
+  $('btn-menu').setAttribute('aria-expanded', String(open));
+  $('btn-menu').setAttribute('aria-label', open ? '메뉴 닫기' : '메뉴 열기');
+}
 function go(view, extra = {}) {
+  setMenu(false);
   Object.assign(state, { view }, extra);
   render();
 }
@@ -401,13 +415,31 @@ function checkBtn(task) {
 }
 
 // ---------- 오늘 ----------
-const HOUR_PX = 36; const START_H = 7; const END_H = 24;
-function blockPos(startIso, minutesLen, dayDate) {
+// 타임라인은 07시부터 그리되, 그날 더 이른 계획·기록이 있으면 그 시각부터 그린다.
+const HOUR_PX = 36; const DEFAULT_START_H = 7; const END_H = 24;
+function blockPos(startIso, minutesLen, dayDate, startH) {
   const s = seoul(startIso);
-  let top = s.date < dayDate ? 0 : (s.hh - START_H + s.mm / 60) * HOUR_PX;
-  top = Math.max(0, Math.min(top, (END_H - START_H) * HOUR_PX - HOUR_PX));
+  let top = s.date < dayDate ? 0 : (s.hh - startH + s.mm / 60) * HOUR_PX;
+  top = Math.max(0, Math.min(top, (END_H - startH) * HOUR_PX - HOUR_PX));
   const hgt = Math.max((minutesLen / 60) * HOUR_PX, HOUR_PX * 0.75);
-  return { top: top + 'px', height: Math.min(hgt, (END_H - START_H) * HOUR_PX - top) + 'px' };
+  return { top, height: Math.min(hgt, (END_H - startH) * HOUR_PX - top) };
+}
+// 겹치는 블록은 나란히 놓는다 (겹친 묶음 안에서 칸을 나눔).
+function layoutLanes(items) {
+  items.sort((a, b) => a.top - b.top);
+  let group = []; let groupEnd = -1;
+  const flush = () => { const n = Math.max(...group.map((g) => g.lane)) + 1; for (const g of group) g.lanes = n; group = []; };
+  for (const it of items) {
+    if (group.length && it.top >= groupEnd) flush();
+    const used = new Set(group.filter((g) => g.top + g.height > it.top).map((g) => g.lane));
+    let lane = 0; while (used.has(lane)) lane++;
+    it.lane = lane; group.push(it); groupEnd = Math.max(groupEnd, it.top + it.height);
+  }
+  if (group.length) flush();
+  for (const it of items) {
+    Object.assign(it.el.style, { top: it.top + 'px', height: it.height + 'px' });
+    if (it.lanes > 1) Object.assign(it.el.style, { left: `calc(${(100 / it.lanes) * it.lane}% + 2px)`, right: 'auto', width: `calc(${100 / it.lanes}% - 4px)` });
+  }
 }
 
 async function viewToday() {
@@ -428,26 +460,35 @@ async function viewToday() {
     }));
 
   // 타임라인: 왼쪽 계획(점선), 오른쪽 실제로 한 것(채운 블록)
+  const earliest = [
+    ...todays.filter((t) => t.planned_start && seoul(t.planned_start).date === day).map((t) => seoul(t.planned_start).hh),
+    ...data.logs.filter((l) => seoul(l.started_at).date === day).map((l) => seoul(l.started_at).hh),
+  ];
+  const START_H = Math.min(DEFAULT_START_H, ...earliest);
   const totalH = (END_H - START_H) * HOUR_PX;
   const hours = h('div', { class: 'tl-hours', style: { height: totalH + 'px' } },
     Array.from({ length: END_H - START_H + 1 }, (_, i) => h('div', { style: { top: Math.max(0, i * HOUR_PX - 6) + 'px' } }, `${String(START_H + i).padStart(2, '0')}:00`)));
   const planCol = h('div', { class: 'tl-col', style: { height: totalH + 'px' }, 'aria-label': '계획' });
+  const planBlocks = []; const doBlocks = [];
   for (const t of todays) {
     if (!t.planned_start || seoul(t.planned_start).date !== day) continue;
     const s = seoul(t.planned_start);
     const end = seoul(new Date(new Date(t.planned_start).getTime() + t.estimated_minutes * 60000).toISOString());
-    planCol.appendChild(h('div', { class: 'blk plan', style: { ...blockPos(t.planned_start, t.estimated_minutes, day), borderColor: t.space_color || undefined } },
-      h('div', { class: 't one' }, t.title), h('div', { class: 's one' }, `${s.time} – ${end.time}`)));
+    const el = h('div', { class: 'blk plan', style: { borderColor: t.space_color || undefined } },
+      h('div', { class: 't one' }, t.title), h('div', { class: 's one' }, `${s.time} – ${end.time}`));
+    planCol.appendChild(el); planBlocks.push({ el, ...blockPos(t.planned_start, t.estimated_minutes, day, START_H) });
   }
   const doCol = h('div', { class: 'tl-col', style: { height: totalH + 'px' }, 'aria-label': '실제로 한 것' });
   const now = Date.now();
   for (const l of data.logs) {
     const endMs = l.ended_at ? new Date(l.ended_at).getTime() : now;
     const mins = (endMs - new Date(l.started_at).getTime()) / 60000;
-    doCol.appendChild(h('div', { class: 'blk do', style: { ...blockPos(l.started_at, mins, day), background: l.space_color || undefined }, title: l.blocked_reason ? `막힘: ${l.blocked_reason}` : null },
+    const el = h('div', { class: 'blk do', style: { background: l.space_color || undefined }, title: `${l.task_title} · ${seoul(l.started_at).time}${l.blocked_reason ? ' · 막힘: ' + l.blocked_reason : ''}` },
       h('div', { class: 't one' }, l.task_title, l.ended_at ? '' : ' · 하는 중'),
-      h('div', { class: 's one' }, `${seoul(l.started_at).time} – ${l.ended_at ? seoul(l.ended_at).time : '지금'}`, l.blocked_reason ? ' · 막힘' : '')));
+      h('div', { class: 's one' }, `${seoul(l.started_at).time} – ${l.ended_at ? seoul(l.ended_at).time : '지금'}`, l.blocked_reason ? ' · 막힘' : ''));
+    doCol.appendChild(el); doBlocks.push({ el, ...blockPos(l.started_at, mins, day, START_H) });
   }
+  layoutLanes(planBlocks); layoutLanes(doBlocks);
   const nowS = seoul(new Date().toISOString());
   if (isToday && nowS.hh >= START_H) {
     doCol.appendChild(h('div', { class: 'tl-line', style: { top: ((nowS.hh - START_H + nowS.mm / 60) * HOUR_PX) + 'px' } }));
@@ -1063,7 +1104,8 @@ function viewSettings() {
 
 // ---------- 시작 ----------
 async function boot() {
-  $('btn-new').addEventListener('click', newRecordMenu);
+  $('btn-new').addEventListener('click', () => { setMenu(false); newRecordMenu(); });
+  $('btn-menu').addEventListener('click', () => setMenu(!document.querySelector('.side').classList.contains('open')));
   $('btn-settings').addEventListener('click', () => go('settings'));
   try {
     const b = await api('GET', '/bootstrap');
