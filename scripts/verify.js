@@ -193,6 +193,14 @@ async function main() {
   const linkTitle = `${PREFIX} 연결용 할 일`;
   const spTask = await ok('POST', `/plans/${spPlan.id}/tasks`, { title: linkTitle, priority: 'medium', estimated_minutes: 50, planned_start: `${today}T19:30:00+09:00` });
   await ok('POST', `/tasks/${spTask.id}/logs`, { started_at: `${today}T19:35:00+09:00`, ended_at: `${today}T20:05:00+09:00` });
+  // 기록 고치기: 시각을 바꾸면 실제 시간을 다시 계산, 거꾸로 된 시각은 거절
+  const fixLog = await ok('POST', `/tasks/${spTask.id}/logs`, { started_at: `${today}T08:00:00+09:00`, ended_at: `${today}T08:10:00+09:00` });
+  const fixed = await ok('PATCH', `/logs/${fixLog.id}`, { started_at: `${today}T08:00:00+09:00`, ended_at: `${today}T09:15:00+09:00`, blocked_reason: '검증 막힘' });
+  const badFix = await api('PATCH', `/logs/${fixLog.id}`, { ended_at: `${today}T07:00:00+09:00` });
+  const keep = await ok('PATCH', `/logs/${fixLog.id}`, { blocked_reason: '' });
+  check('기록 고치기: 시각 바꾸면 실제 시간 다시 계산', fixed.actual_minutes === 75 && fixed.blocked_reason === '검증 막힘' && badFix.status === 400 &&
+    keep.actual_minutes === 75 && keep.blocked_reason === null);
+  await pool.query('DELETE FROM execution_logs WHERE id = $1', [fixLog.id]);
   const wd = new Date(today + 'T00:00:00Z').getUTCDay();
   const monday = dayAdd(today, wd === 0 ? -6 : 1 - wd);
   const cal = await ok('GET', `/calendar?start=${monday}&days=7`);

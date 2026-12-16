@@ -320,9 +320,9 @@ async function taskForm(task, planId) {
   });
 }
 
-async function logForm(taskId) {
+async function logForm(taskId, log = null) {
   let opts = [];
-  if (!taskId) {
+  if (!taskId && !log) {
     const plans = await api('GET', '/plans');
     for (const p of plans) {
       const r = await api('GET', `/plans/${p.id}/tasks`);
@@ -332,22 +332,34 @@ async function logForm(taskId) {
   }
   const d = state.view === 'today' && state.dayDate ? state.dayDate : state.today;
   let defStart = ''; let defEnd = '';
-  if (d === state.today) {
+  if (log) {
+    defStart = seoul(log.started_at).time; defEnd = log.ended_at ? seoul(log.ended_at).time : '';
+  } else if (d === state.today) {
     const now = seoul(new Date().toISOString()).time;
     const [hh, mm] = now.split(':').map(Number);
     defEnd = now; defStart = `${String(Math.max(0, hh - 1)).padStart(2, '0')}:${String(hh >= 1 ? mm : 0).padStart(2, '0')}`;
   }
   openForm({
-    title: '오늘 한 것 적기',
+    title: log ? '한 것 고치기' : '오늘 한 것 적기',
     extra: h('p', { class: 'small mute', style: { margin: 0 } }, '실제로 한 시간을 따로 남겨요. 원래 계획 값은 바뀌지 않아요.'),
     fields: [
-      taskId ? null : { name: 'task_id', label: '어떤 할 일을 했나요', type: 'select', options: opts },
-      { name: 'date', label: '날짜', type: 'date', required: true, value: d },
-      [{ name: 'start', label: '시작 시각', type: 'time', required: true, value: defStart }, { name: 'end', label: '끝난 시각', type: 'time', required: true, value: defEnd }],
-      { name: 'blocked_reason', label: '막혔던 점 (선택)', type: 'textarea', max: 500, placeholder: '막힌 데가 있었다면 적어 두세요' },
+      taskId || log ? null : { name: 'task_id', label: '어떤 할 일을 했나요', type: 'select', options: opts },
+      { name: 'date', label: '날짜', type: 'date', required: true, value: log ? seoul(log.started_at).date : d },
+      [{ name: 'start', label: '시작 시각', type: 'time', required: true, value: defStart }, { name: 'end', label: '끝난 시각', type: 'time', required: !log || !!log.ended_at, value: defEnd,
+        placeholder: log && !log.ended_at ? '비워 두면 계속 하는 중' : undefined }],
+      { name: 'blocked_reason', label: '막혔던 점 (선택)', type: 'textarea', max: 500, placeholder: '막힌 데가 있었다면 적어 두세요', value: log?.blocked_reason || '' },
     ].filter(Boolean),
-    submit: '기록 남기기',
+    submit: log ? '고친 내용 저장' : '기록 남기기',
     onSubmit: async (v) => {
+      if (log) {
+        if (!v.start || (log.ended_at && !v.end)) throw new Error('시작 시각과 끝난 시각을 적어 주세요.');
+        const body = { started_at: seoulISO(v.date, v.start), blocked_reason: v.blocked_reason || null };
+        if (v.end) body.ended_at = seoulISO(v.end < v.start ? addDays(v.date, 1) : v.date, v.end);
+        await api('PATCH', `/logs/${log.id}`, body);
+        toast('기록을 고쳤어요');
+        render();
+        return;
+      }
       if (!v.start || !v.end) throw new Error('시작 시각과 끝난 시각을 적어 주세요.');
       const endDate = v.end < v.start ? addDays(v.date, 1) : v.date; // 자정을 넘긴 기록
       await api('POST', `/tasks/${taskId || v.task_id}/logs`, {
@@ -683,10 +695,11 @@ async function fillMore(more, t) {
   const logs = await api('GET', `/tasks/${t.id}/logs`);
   more.replaceChildren(
     h('div', { class: 'small', style: { fontWeight: 600 } }, `오늘 한 것 ${logs.length}건`),
-    logs.length ? logs.map((l) => h('div', { class: 'log-line', 'data-log-id': l.id },
+    ...(logs.length ? logs.map((l) => h('div', { class: 'log-line', 'data-log-id': l.id },
       h('b', { class: 'num' }, `${md(seoul(l.started_at).date)} ${seoul(l.started_at).time} – ${l.ended_at ? seoul(l.ended_at).time : '하는 중'}`),
       h('span', null, l.actual_minutes !== null ? fmtMin(l.actual_minutes) : ''),
-      l.blocked_reason ? h('span', { class: 'hot' }, `막힘 · ${l.blocked_reason}`) : null)) : h('div', { class: 'small mute' }, '아직 실행 기록이 없어요.'),
+      l.blocked_reason ? h('span', { class: 'hot' }, `막힘 · ${l.blocked_reason}`) : null,
+      h('button', { type: 'button', class: 'btn-text', style: { marginLeft: 'auto' }, 'aria-label': `${md(seoul(l.started_at).date)} ${seoul(l.started_at).time} 기록 고치기`, onClick: () => logForm(t.id, l) }, '고치기'))) : [h('div', { class: 'small mute' }, '아직 실행 기록이 없어요.')]),
     h('div', { class: 'acts' },
       h('button', { type: 'button', class: 'btn-line', onClick: () => logForm(t.id) }, '한 것 적기'),
       t.status === 'open' ? h('button', { type: 'button', class: 'btn-line', onClick: async () => {

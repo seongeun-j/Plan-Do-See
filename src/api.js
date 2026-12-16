@@ -373,13 +373,28 @@ router.post('/logs/:id/end', wrap(async (req, res) => {
 }));
 
 // 막힘 사유만 나중에 덧붙이기
+// 기록 고치기: 시작·끝 시각과 막힌 이유. 보낸 값만 바꾸고, 끝난 기록이면 실제 시간을 다시 계산한다.
 router.patch('/logs/:id', wrap(async (req, res) => {
   const id = uuid(req.params.id, '실행 기록');
-  const blocked = text((req.body || {}).blocked_reason, '막힌 이유', 500, { required: false }) || null;
-  const { rows } = await pool.query(
-    `UPDATE execution_logs SET blocked_reason = $2 WHERE id = $1 RETURNING ${LOG_COLS.replace(/l\./g, '')}`, [id, blocked]);
-  if (!rows.length) throw new BadRequest('실행 기록을 찾을 수 없어요.', 404);
-  res.json(rows[0]);
+  const b = req.body || {};
+  const row = await tx(async (c) => {
+    const cur = await c.query('SELECT started_at, ended_at, blocked_reason FROM execution_logs WHERE id = $1 FOR UPDATE', [id]);
+    if (!cur.rows.length) throw new BadRequest('실행 기록을 찾을 수 없어요.', 404);
+    const was = cur.rows[0];
+    const started = has(b, 'started_at') ? instant(b.started_at, '시작') : was.started_at.toISOString();
+    const ended = has(b, 'ended_at') ? (b.ended_at === null ? null : instant(b.ended_at, '끝'))
+      : was.ended_at ? was.ended_at.toISOString() : null;
+    if (ended !== null && new Date(ended) < new Date(started)) throw new BadRequest('끝난 시각은 시작 시각보다 앞설 수 없어요.');
+    if (ended === null && was.ended_at) throw new BadRequest('끝난 기록을 다시 하는 중으로 바꿀 수는 없어요.');
+    const blocked = has(b, 'blocked_reason') ? text(b.blocked_reason, '막힌 이유', 500, { required: false }) || null : was.blocked_reason;
+    const { rows } = await c.query(
+      `UPDATE execution_logs SET started_at = $2::timestamptz, ended_at = $3::timestamptz,
+          actual_minutes = CASE WHEN $3::timestamptz IS NULL THEN NULL ELSE ${MINUTES_BETWEEN('$2::timestamptz', '$3::timestamptz')} END,
+          blocked_reason = $4
+        WHERE id = $1 RETURNING ${LOG_COLS.replace(/l\./g, '')}`, [id, started, ended, blocked]);
+    return rows[0];
+  });
+  res.json(row);
 }));
 
 // ---------- 오늘 화면 ----------
