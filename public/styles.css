@@ -77,7 +77,7 @@ button:disabled { cursor: default; opacity: .55; }
 }
 .nav-btn, .space-btn {
   display: flex; align-items: center; gap: 10px; border: 0; border-radius: 10px; min-height: 40px; padding: 0 10px;
-  text-align: left; font-size: 14px; background: transparent; color: var(--ink);
+  text-align: left; font-size: 14px; background: transparent; color: var(--ink); width: 100%;
 }
 .space-btn { min-height: 38px; }
 .nav-btn[aria-current="page"], .space-btn[aria-current="page"] { background: var(--line); font-weight: 600; }
@@ -276,6 +276,50 @@ figcaption .sub { font-size: 12px; color: var(--mute); margin-top: 2px; }
 .next-card select option { color: #111; background: #fff; }
 .next-card input::placeholder { color: var(--dark-ink); opacity: .6; }
 
+/* ---------- 캘린더 ---------- */
+.cal-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 2px solid var(--ink); }
+.cal-head .pill { min-height: 34px; }
+.cal-day { display: flex; flex-wrap: wrap; gap: 18px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.cal-date { display: flex; align-items: flex-start; gap: 6px; width: 120px; flex: none; }
+.cal-date .n { font-size: 60px; line-height: .9; font-weight: 800; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+.cal-date .w { font-size: 15px; font-weight: 700; }
+.cal-events { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.cal-ev {
+  display: flex; gap: 14px; align-items: center; border-radius: 12px; padding: 10px 14px; width: 100%;
+  background: var(--card); border: 1px solid var(--line); color: var(--ink); text-align: left;
+}
+.cal-ev.plan { border-style: dashed; border-width: 1.5px; }
+.cal-ev.due { background: transparent; }
+.cal-ev .time { width: 104px; flex: none; white-space: nowrap; font-size: 15px; font-weight: 700; }
+.cal-ev .time span { font-size: 12px; font-weight: 400; color: var(--mute); }
+.cal-ev .bar-v { width: 2px; height: 34px; flex: none; }
+.cal-ev .lbl { font-size: 12px; font-weight: 600; }
+
+/* ---------- 스페이스 ---------- */
+.sp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.big-num { font-size: 26px; font-weight: 800; margin-top: 4px; white-space: nowrap; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.sp-plan { width: 100%; color: var(--ink); display: block; }
+
+/* ---------- 메모 ---------- */
+.memo-input { border-radius: 18px; padding: 14px 16px; background: var(--card); border: 1.5px solid var(--dark); }
+.memo-input textarea { width: 100%; border: 0; outline: 0; resize: none; background: transparent; font-size: 15px; line-height: 1.6; }
+.memo-input .chip { border: 0; }
+.memo-stream { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.memo-card { border-radius: 16px; padding: 14px 16px; background: var(--card); border: 1px solid var(--line); }
+.memo-top { display: flex; gap: 8px; align-items: center; font-size: 11px; color: var(--mute); }
+.memo-tags { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.memo-tag { border: 0; background: none; padding: 0; font-size: 11px; font-weight: 600; }
+.memo-body { line-height: 1.65; margin-top: 6px; white-space: pre-wrap; }
+.memo-check { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 13px; }
+.memo-check input { width: 14px; height: 14px; accent-color: var(--dark); }
+.memo-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; border-radius: 8px; padding: 4px 10px; font-size: 12px; background: var(--side); border: 0; color: var(--ink); max-width: 100%; }
+.heat { display: grid; grid-template-rows: repeat(7, 13px); grid-auto-flow: column; grid-auto-columns: 13px; gap: 3px; }
+.heat-cell { border-radius: 3px; }
+.tag-pill { font-size: 12px; white-space: nowrap; border-radius: 999px; padding: 4px 10px; background: var(--side); border: 0; color: var(--ink); }
+.tag-pill[aria-pressed="true"] { background: var(--dark); color: var(--dark-ink); }
+.tag-pill[aria-pressed="true"] .mute { color: var(--dark-ink); }
+[aria-busy="true"] { opacity: .6; transition: opacity .2s; }
+
 /* ---------- 설정 ---------- */
 .settings { display: flex; flex-direction: column; gap: 24px; max-width: 780px; }
 .settings section { display: flex; flex-direction: column; gap: 10px; }
@@ -336,4 +380,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   .today-left, .today-right, .tl-body { flex: 1 1 100%; overflow: visible; max-height: none; }
   .timeline-card { flex: none; }
   .today-num { font-size: 80px; }
+  .memo-stream { flex: none; overflow: visible; }
+  .sp-stats { grid-template-columns: 1fr; }
+  .cal-date { width: auto; }
 }

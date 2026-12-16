@@ -114,27 +114,32 @@ function applySettings() {
 
 // ---------- 사이드바 ----------
 const NAV = [
-  ['today', '오늘', 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2'],
-  ['plan', '계획 · 할 일', 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01'],
-  ['diary', '돌아보기', 'M5 4h11l3 3v13H5zM9 10h6M9 14h6'],
+  ['today', '오늘', 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2', null],
+  ['week', '캘린더', 'M4 6h16v14H4zM4 10h16M9 3v4M15 3v4', null],
+  ['plan', '계획 · 할 일', 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01', 'plans'],
+  ['diary', '돌아보기', 'M5 4h11l3 3v13H5zM9 10h6M9 14h6', null],
+  ['notes', '메모', 'M4 4h16v12l-4 4H4zM8 9h8M8 13h5', 'memos'],
 ];
 function renderSide() {
   const t = dParts(state.today);
   $('side-date').textContent = `${t.m}월 ${t.d}일 ${WD[t.wd]}요일`;
   const nav = $('nav'); nav.replaceChildren();
-  for (const [id, label, d] of NAV) {
+  for (const [id, label, d, countKey] of NAV) {
+    const n = countKey && state.counts ? state.counts[countKey] : '';
     nav.appendChild(h('button', { type: 'button', class: 'nav-btn', 'aria-current': state.view === id ? 'page' : null, onClick: () => go(id) },
-      icon(d), h('span', null, label)));
+      icon(d), h('span', null, label), h('span', { class: 'nav-count' }, n || '')));
   }
   const sp = $('spaces'); sp.replaceChildren();
   for (const s of state.spaces) {
-    sp.appendChild(h('div', { class: 'space-btn', title: `${s.name} · 남은 할 일 ${s.open_tasks}개` },
-      folderIcon(s.color), h('span', null, s.name), h('span', { class: 'nav-count' }, s.open_tasks)));
+    const on = state.view === 'space' && state.spaceId === s.id;
+    sp.appendChild(h('button', { type: 'button', class: 'space-btn', 'aria-current': on ? 'page' : null, title: `${s.name} · 남은 할 일 ${s.open_tasks}개`,
+      onClick: () => go('space', { spaceId: s.id }) },
+    folderIcon(s.color), h('span', null, s.name), h('span', { class: 'nav-count' }, s.open_tasks)));
   }
 }
 async function refreshSpaces() {
   const b = await api('GET', '/bootstrap');
-  state.spaces = b.spaces; state.today = b.today; renderSide();
+  state.spaces = b.spaces; state.today = b.today; state.counts = b.counts; renderSide();
 }
 
 function go(view, extra = {}) {
@@ -146,16 +151,22 @@ async function render() {
   clearInterval(ticker); ticker = null;
   renderSide();
   const main = $('main');
-  main.classList.toggle('fixed', state.view === 'today');
+  const fixed = state.view === 'today' || state.view === 'notes';
+  main.classList.toggle('fixed', fixed);
   const view = $('view');
+  view.setAttribute('aria-busy', 'true');
   try {
     let node;
     if (state.view === 'today') node = await viewToday();
+    else if (state.view === 'week') node = await viewCalendar();
     else if (state.view === 'plan') node = await viewPlan();
     else if (state.view === 'diary') node = await viewDiary();
+    else if (state.view === 'notes') node = await viewNotes();
+    else if (state.view === 'space') node = await viewSpace();
     else node = viewSettings();
     view.replaceChildren(node);
-    if (state.view !== 'today') main.scrollTop = 0;
+    view.removeAttribute('aria-busy');
+    if (!fixed) main.scrollTop = 0;
     if (state.flashTaskId) flashTask();
   } catch (err) {
     view.replaceChildren(h('div', { class: 'empty' }, '화면을 불러오지 못했어요. ', err.message));
@@ -202,7 +213,7 @@ const toMinutes = (hh, mm) => {
 };
 const spaceOptions = () => [['', '없음'], ...state.spaces.map((s) => [s.id, s.name])];
 
-function planForm(plan) {
+function planForm(plan, preset = {}) {
   const est = plan ? plan.estimated_minutes : 0;
   openForm({
     title: plan ? '계획 고치기' : '새 계획 세우기',
@@ -212,7 +223,7 @@ function planForm(plan) {
       [{ name: 'start_date', label: '시작', type: 'date', required: true, value: plan?.start_date || state.today },
         { name: 'end_date', label: '끝', type: 'date', required: true, value: plan?.end_date || addDays(state.today, 13) }],
       [{ name: 'priority', label: '우선순위', type: 'select', value: plan?.priority || 'medium', options: [['high', '높음'], ['medium', '보통'], ['low', '낮음']] },
-        { name: 'space_id', label: '스페이스', type: 'select', value: plan?.space_id || '', options: spaceOptions() }],
+        { name: 'space_id', label: '스페이스', type: 'select', value: plan?.space_id || preset.space_id || '', options: spaceOptions() }],
       { name: 'success_criteria', label: '이렇게 되면 성공', type: 'textarea', max: 1000, required: true, value: plan?.success_criteria, placeholder: '기간이 끝났을 때 무엇이 되어 있으면 성공인가요?' },
       [{ name: 'est_h', label: '예상 시간 (시간)', type: 'number', min: 0, step: 1, value: Math.floor(est / 60), inputmode: 'numeric' },
         { name: 'est_m', label: '(분)', type: 'number', min: 0, step: 1, value: est % 60, inputmode: 'numeric' }],
@@ -322,6 +333,7 @@ function newRecordMenu() {
     h('h2', null, '무엇을 남길까요?'),
     h('button', { type: 'button', class: 'btn-dark', onClick: pick(() => logForm()) }, '오늘 한 것 적기'),
     h('button', { type: 'button', class: 'btn-acc', onClick: pick(() => taskForm()) }, '할 일 추가'),
+    h('button', { type: 'button', class: 'btn-line', onClick: pick(() => go('notes', { focusMemo: true })) }, '메모 남기기'),
     h('button', { type: 'button', class: 'btn-line', onClick: pick(() => planForm()) }, '새 계획 세우기'),
     h('div', { class: 'dlg-acts' }, h('button', { type: 'button', class: 'btn-text', onClick: () => dlg.close() }, '닫기'))));
   dlg.showModal();
@@ -786,6 +798,192 @@ function fillEvidence(box, r) {
     ...(items.length ? items : [h('div', { class: 'small mute', style: { marginTop: '6px' } }, '해당하는 기록이 없어서 0이에요.')]));
 }
 
+// ---------- 캘린더 (주 단위 목록) ----------
+// 할 일 하나로 이동 (계획·할 일 화면에서 펼치고 강조)
+const goTask = (planId, taskId) => go('plan', { planId, filter: 'all', q: '', flashTaskId: taskId, open: new Set([taskId]) });
+
+async function viewCalendar() {
+  if (!state.calStart) state.calStart = mondayOf(state.today);
+  const start = state.calStart;
+  const r = await api('GET', `/calendar?start=${start}&days=7`);
+  const sp = dParts(start);
+  return h('div', { style: { display: 'flex', flexDirection: 'column' } },
+    h('div', { class: 'cal-head' },
+      h('h1', { style: { margin: 0, fontSize: '26px', fontWeight: 700 } }, `${sp.m}월 `, h('span', { class: 'mute', style: { fontWeight: 500 } }, sp.y)),
+      h('div', { style: { marginLeft: 'auto', display: 'flex', gap: '6px' } },
+        h('button', { type: 'button', class: 'pill', onClick: () => go('today', { dayDate: state.today }) }, '오늘'),
+        h('button', { type: 'button', class: 'pill', 'aria-label': '지난주', onClick: () => { state.calStart = addDays(start, -7); render(); } }, '‹'),
+        h('button', { type: 'button', class: 'pill', 'aria-pressed': start === mondayOf(state.today) ? 'true' : 'false', onClick: () => { state.calStart = mondayOf(state.today); render(); } }, '이번 주'),
+        h('button', { type: 'button', class: 'pill', 'aria-label': '다음 주', onClick: () => { state.calStart = addDays(start, 7); render(); } }, '›'))),
+    r.days.map((d) => {
+      const p = dParts(d.date); const isToday = d.date === state.today;
+      return h('div', { class: 'cal-day' },
+        h('div', { class: 'cal-date' },
+          h('span', { class: 'n', style: { color: isToday ? 'var(--ink)' : 'var(--mute)' } }, p.d),
+          h('span', { class: 'w', style: { color: isToday ? 'var(--hot)' : 'var(--mute)' } }, WD[p.wd])),
+        h('div', { class: 'cal-events' },
+          d.events.length ? d.events.map((e) => {
+            const color = e.space_color || 'var(--mute)';
+            const startT = e.start_at ? seoul(e.start_at).time : (e.due_time || '마감');
+            const endT = e.kind === 'due' ? (e.due_time ? '마감' : '') : e.end_at ? seoul(e.end_at).time : '하는 중';
+            const label = e.kind === 'plan' ? `계획${e.space_name ? ' · ' + e.space_name : ''}` : e.kind === 'do' ? `한 것${e.space_name ? ' · ' + e.space_name : ''}${e.blocked_reason ? ' · 막힘' : ''}` : `마감${e.space_name ? ' · ' + e.space_name : ''}`;
+            return h('button', { type: 'button', class: `cal-ev ${e.kind}`, onClick: () => goTask(e.plan_id, e.task_id), title: `${e.plan_title} › ${e.title}` },
+              h('div', { class: 'time num' }, startT, endT ? h('span', null, ` – ${endT}`) : null),
+              h('div', { class: 'bar-v', style: { background: color } }),
+              h('div', { style: { minWidth: 0, textAlign: 'left' } },
+                h('div', { class: 'lbl', style: { color } }, label),
+                h('div', { class: `one${e.status === 'done' && e.kind !== 'do' ? ' done-text' : ''}`, style: { fontWeight: 600 } }, e.title)));
+          }) : h('div', { class: 'empty', style: { padding: '14px' } }, '비어 있는 날이에요')));
+    }));
+}
+
+// ---------- 스페이스 ----------
+async function viewSpace() {
+  if (!state.spaceId && state.spaces.length) state.spaceId = state.spaces[0].id;
+  const s = await api('GET', `/spaces/${state.spaceId}`);
+  const big = folderIcon(s.color); big.setAttribute('width', 52); big.setAttribute('height', 44);
+  const openTasks = s.tasks.filter((t) => t.status === 'open');
+  return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '18px' } },
+    h('div', { style: { display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' } },
+      big,
+      h('div', null, h('h1', { class: 'h-big' }, s.name), h('div', { class: 'mute', style: { marginTop: '4px' } }, `할 일 ${s.tasks.length}개 · 메모 ${s.memos.length}개`)),
+      h('button', { type: 'button', class: 'btn-dark', style: { marginLeft: 'auto' }, onClick: () => planForm(null, { space_id: s.id }) }, '+ 이 스페이스에 계획 추가')),
+    h('div', { class: 'sp-stats' },
+      h('div', { class: 'kv' }, h('div', { class: 'k' }, '이번 주 쓴 시간'), h('div', { class: 'big-num' }, fmtMin(s.week_minutes))),
+      h('div', { class: 'kv' }, h('div', { class: 'k' }, '남은 할 일'), h('div', { class: 'big-num' }, `${openTasks.length}개`)),
+      h('div', { class: 'kv' }, h('div', { class: 'k' }, '연속 기록'), h('div', { class: 'big-num' }, `${s.streak}일`))),
+    h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '24px' } },
+      h('section', { style: { flex: '3 1 380px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '10px' } },
+        h('b', null, '계획'),
+        s.plans.length ? s.plans.map((p) => {
+          const pct = p.task_count ? Math.round((p.done_count / p.task_count) * 100) : 0;
+          return h('button', { type: 'button', class: 'kv sp-plan', onClick: () => go('plan', { planId: p.id, filter: 'all', q: '' }) },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
+              h('b', { class: 'one', style: { flex: 1, textAlign: 'left' } }, p.title),
+              h('span', { class: 'small mute', style: { whiteSpace: 'nowrap' } }, `${mdShort(p.start_date)} – ${mdShort(p.end_date)}`)),
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginTop: '10px' } },
+              h('div', { class: 'bar', style: { flex: 1 }, role: 'img', 'aria-label': `완료 ${pct}%` }, h('div', { style: { width: pct + '%', background: s.color } })),
+              h('span', { class: 'small', style: { fontWeight: 600 } }, `${pct}%`)));
+        }) : h('div', { class: 'empty' }, '이 스페이스에 속한 계획이 없어요. 계획을 만들 때 스페이스를 고르면 여기 모여요.'),
+        h('b', { style: { marginTop: '8px' } }, '할 일'),
+        s.tasks.length ? h('div', { class: 'task-list' }, s.tasks.map((t) => h('div', { class: 'task-item', 'data-task-id': t.id },
+          h('div', { class: 'task-row' }, checkBtn(t),
+            h('div', { class: 'title' }, h('div', { class: `one${t.status === 'done' ? ' done-text' : ''}` }, t.title), h('div', { class: 'tags one' }, t.plan_title)),
+            h('span', { class: `due${t.is_late ? ' hot' : ''}` }, t.due_date ? `${mdShort(t.due_date)}${t.is_late ? ' · 지났어요' : ''}` : '마감 없음'))))) : h('div', { class: 'empty' }, '아직 할 일이 없어요.')),
+      h('section', { style: { flex: '2 1 260px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '10px' } },
+        h('b', null, '메모'),
+        s.memos.length ? s.memos.map((m) => memoCard(m, { compact: true })) : h('div', { class: 'empty' }, `아직 이 스페이스에 남긴 메모가 없어요. 메모에 #${s.name} 태그를 붙이면 여기 모여요.`))));
+}
+
+// ---------- 메모 ----------
+function tagColor(tag) { const s = state.spaces.find((x) => x.name === tag); return s ? s.color : 'var(--mute)'; }
+
+function memoCard(m, { compact = false } = {}) {
+  const t = seoul(m.created_at);
+  const linkTitle = m.linked_task_title || m.linked_plan_title;
+  return h('div', { class: 'memo-card' },
+    h('div', { class: 'memo-top' },
+      h('span', null, compact ? `${mdShort(t.date)} · ${t.time}` : t.time),
+      h('span', { class: 'memo-tags' }, m.tags.map((g) => h('button', { type: 'button', class: 'memo-tag', style: { color: tagColor(g) }, onClick: () => go('notes', { memoTag: g }) }, `#${g}`))),
+      compact ? null : h('button', { type: 'button', class: 'btn-text danger', 'aria-label': '메모 지우기', onClick: async () => {
+        if (!confirm('이 메모를 지울까요? 되돌릴 수 없어요.')) return;
+        try { await api('DELETE', `/memos/${m.id}`); toast('메모를 지웠어요'); await refreshSpaces(); render(); } catch (e) { fail(e); }
+      } }, '지우기')),
+    m.body ? h('div', { class: 'memo-body' }, m.body) : null,
+    m.checklist.map((c, i) => h('label', { class: 'memo-check' },
+      h('input', { type: 'checkbox', checked: c.done, onChange: async (e) => {
+        try { await api('PATCH', `/memos/${m.id}/checklist/${i}`, { done: e.target.checked }); e.target.nextSibling.classList.toggle('done-text', e.target.checked); } catch (err) { e.target.checked = !e.target.checked; fail(err); }
+      } }),
+      h('span', { class: c.done ? 'done-text' : '' }, c.text))),
+    linkTitle ? h('button', { type: 'button', class: 'memo-link', onClick: () => {
+      if (m.linked_task_id) goTask(m.linked_task_plan_id, m.linked_task_id);
+      else go('plan', { planId: m.linked_plan_id, filter: 'all', q: '' });
+    } }, '↳ ', h('span', { class: 'one' }, linkTitle)) : null);
+}
+
+function dayLabel(d) {
+  if (d === state.today) return `오늘 · ${md(d)}`;
+  if (d === addDays(state.today, -1)) return `어제 · ${md(d)}`;
+  return md(d);
+}
+
+async function viewNotes() {
+  const qs = state.memoTag ? `?tag=${encodeURIComponent(state.memoTag)}` : '';
+  const r = await api('GET', `/memos${qs}`);
+  const ta = h('textarea', { 'aria-label': '새 메모', placeholder: '떠오른 걸 바로 적어 두세요', rows: 3, maxlength: 5000 });
+  const insert = (s) => () => {
+    const a = ta.selectionStart; const b = ta.selectionEnd;
+    ta.value = ta.value.slice(0, a) + s + ta.value.slice(b);
+    ta.focus(); ta.selectionStart = ta.selectionEnd = a + s.length;
+  };
+  const save = async () => {
+    try {
+      if (!ta.value.trim()) throw new Error('메모를 적어 주세요.');
+      const m = await api('POST', '/memos', { body: ta.value });
+      toast(m.link_text && !m.link_found ? `'${m.link_text}'과(와) 같은 이름의 계획·할 일이 없어 연결은 빠졌어요` : '남겼어요');
+      await refreshSpaces(); render();
+    } catch (e) { fail(e); }
+  };
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } });
+
+  // 날짜별로 묶기
+  const groups = [];
+  for (const m of r.memos) {
+    const d = seoul(m.created_at).date;
+    const g = groups[groups.length - 1];
+    if (g && g.date === d) g.items.push(m); else groups.push({ date: d, items: [m] });
+  }
+
+  // 최근 12주 잔디 (월요일 시작, 7행)
+  const heatBy = Object.fromEntries(r.heat.map((x) => [x.date, x.n]));
+  const gridStart = addDays(mondayOf(r.today), -77);
+  const maxN = Math.max(1, ...r.heat.map((x) => x.n));
+  const cells = Array.from({ length: 84 }, (_, i) => {
+    const d = addDays(gridStart, i); const n = heatBy[d] || 0;
+    const future = d > r.today;
+    return h('span', { class: 'heat-cell', title: future ? '' : `${md(d)} · ${n}건`,
+      style: { background: n ? 'var(--dark)' : 'var(--line)', opacity: future ? 0.25 : n ? String(0.3 + 0.7 * (n / maxN)) : '1' } });
+  });
+  const monthPrefix = r.today.slice(0, 7);
+  const monthDays = r.heat.filter((x) => x.date.startsWith(monthPrefix) && x.n > 0).length;
+  let streak = 0; let d = heatBy[r.today] ? r.today : addDays(r.today, -1);
+  while (heatBy[d]) { streak++; d = addDays(d, -1); }
+
+  const node = h('div', { class: 'row' },
+    h('section', { class: 'today-left' },
+      h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '10px' } },
+        h('h1', { class: 'h-big' }, '메모'),
+        state.memoTag ? h('button', { type: 'button', class: 'pill', style: { minHeight: '32px' }, onClick: () => go('notes', { memoTag: null }) }, `#${state.memoTag} ✕`) : null),
+      h('div', { class: 'memo-input' },
+        ta,
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '6px' } },
+          h('button', { type: 'button', class: 'chip', onClick: insert('#') }, '# 태그'),
+          h('button', { type: 'button', class: 'chip', onClick: insert('[[') }, '[[ 계획·할 일 연결'),
+          h('button', { type: 'button', class: 'chip', onClick: insert('\n- [ ] ') }, '☐ 체크리스트'),
+          h('span', { class: 'small mute' }, '[[제목]]은 같은 이름의 할 일·계획에 연결돼요'),
+          h('button', { type: 'button', class: 'btn-dark', style: { marginLeft: 'auto', minHeight: '36px' }, onClick: save }, '남기기'))),
+      h('div', { class: 'memo-stream scr' },
+        groups.length ? groups.map((g) => h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+          h('div', { class: 'small mute', style: { fontWeight: 600, padding: '6px 2px 0' } }, dayLabel(g.date)),
+          g.items.map((m) => memoCard(m)))) : h('div', { class: 'empty' }, state.memoTag ? `#${state.memoTag} 메모가 없어요.` : '아직 남긴 메모가 없어요. 위에 적고 남기기를 눌러 보세요.'))),
+    h('aside', { class: 'today-right scr' },
+      h('div', { class: 'card list-card' },
+        h('b', null, '기록한 날'), h('div', { class: 'small mute', style: { margin: '2px 0 12px' } }, '최근 12주 · 메모와 실행 기록 · 진할수록 많이 남긴 날'),
+        h('div', { class: 'heat', role: 'img', 'aria-label': `최근 12주 동안 기록한 날 ${r.heat.filter((x) => x.n).length}일` }, cells),
+        h('div', { style: { fontSize: '12px', marginTop: '12px' } }, '이번 달 ', h('b', null, `${monthDays}일`), ' 기록 · 연속 ', h('b', null, `${streak}일`))),
+      h('div', { class: 'card list-card' },
+        h('b', null, '태그'),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '10px' } },
+          r.tags.length ? r.tags.map((t) => h('button', { type: 'button', class: 'tag-pill', 'aria-pressed': state.memoTag === t.tag ? 'true' : 'false', onClick: () => go('notes', { memoTag: state.memoTag === t.tag ? null : t.tag }) },
+            `#${t.tag} `, h('span', { class: 'mute' }, t.n))) : h('span', { class: 'small mute' }, '메모에 #태그를 붙이면 여기 모여요'))),
+      h('div', { class: 'hint-card' },
+        h('div', { class: 'lbl' }, '1년 전 오늘'),
+        r.year_ago.length ? r.year_ago.map((m) => h('p', null, m.body || m.checklist.map((c) => c.text).join(', ')))
+          : h('p', null, '아직 기록이 없어요. 오늘 남긴 메모가 내년 이맘때 여기 떠요.'))));
+  if (state.focusMemo) { state.focusMemo = false; setTimeout(() => ta.focus(), 0); }
+  return node;
+}
+
 // ---------- 설정 ----------
 const THEMES = {
   oasis: ['Muted Oasis', ['#819B85', '#EAE5D3', '#F4F1E6', '#C3C0AA', '#52796C']],
@@ -835,7 +1033,7 @@ async function boot() {
   $('btn-settings').addEventListener('click', () => go('settings'));
   try {
     const b = await api('GET', '/bootstrap');
-    state.settings = b.settings; state.spaces = b.spaces; state.today = b.today;
+    state.settings = b.settings; state.spaces = b.spaces; state.today = b.today; state.counts = b.counts;
     applySettings();
     await render();
   } catch (err) {

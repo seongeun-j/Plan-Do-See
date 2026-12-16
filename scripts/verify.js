@@ -33,6 +33,7 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: /localh
 async function cleanup() {
   await pool.query(`DELETE FROM retrospectives WHERE period_start = $1 AND period_end = $2`, TEST_WEEK);
   await pool.query(`DELETE FROM daily_moods WHERE mood_date BETWEEN $1 AND $2`, TEST_WEEK);
+  await pool.query(`DELETE FROM memos WHERE body LIKE $1`, ['%' + PREFIX + '%']);
   await pool.query(`DELETE FROM plans WHERE title LIKE $1`, [PREFIX + '%']);
 }
 
@@ -184,6 +185,43 @@ async function main() {
   check('T06-C33 개선점이 다음 계획에 반영 (한 번만)',
     carried.tasks.length === 1 && carried.tasks[0].source_improvement_id === imp.id && impRow.applied_task_id === carried.tasks[0].id &&
     impRow.applied_plan_id === empty.id && [a1, a2].filter((r) => r.status === 201).length === 1);
+
+  // ---------- 캘린더 · 스페이스 · 메모 (추가 화면) ----------
+  const boot = await ok('GET', '/bootstrap');
+  const study = boot.spaces.find((x) => x.name === '공부');
+  const spPlan = await ok('POST', '/plans', { ...planIn, title: `${PREFIX} 스페이스 계획`, space_id: study.id });
+  const linkTitle = `${PREFIX} 연결용 할 일`;
+  const spTask = await ok('POST', `/plans/${spPlan.id}/tasks`, { title: linkTitle, priority: 'medium', estimated_minutes: 50, planned_start: `${today}T19:30:00+09:00` });
+  await ok('POST', `/tasks/${spTask.id}/logs`, { started_at: `${today}T19:35:00+09:00`, ended_at: `${today}T20:05:00+09:00` });
+  const wd = new Date(today + 'T00:00:00Z').getUTCDay();
+  const monday = dayAdd(today, wd === 0 ? -6 : 1 - wd);
+  const cal = await ok('GET', `/calendar?start=${monday}&days=7`);
+  const calDay = cal.days.find((x) => x.date === today);
+  const evPlan = calDay.events.find((e) => e.kind === 'plan' && e.task_id === spTask.id);
+  const evDo = calDay.events.find((e) => e.kind === 'do' && e.task_id === spTask.id);
+  check('캘린더: 계획·한 것이 그날에 보임', cal.days.length === 7 && evPlan && evDo && evPlan.plan_id === spPlan.id && evDo.actual_minutes === 30 && evPlan.space_name === '공부');
+
+  const memoIn = `${PREFIX} 오늘 정리 #공부 #검증태그 [[${linkTitle}]] <script>alert(1)</script>\n- [ ] 첫째 줄\n- [x] 둘째 줄`;
+  const memo = await ok('POST', '/memos', { body: memoIn });
+  check('메모: 태그·연결·체크리스트 나누기',
+    JSON.stringify(memo.tags) === JSON.stringify(['공부', '검증태그']) && memo.linked_task_id === spTask.id && memo.link_found &&
+    memo.checklist.length === 2 && memo.checklist[0].done === false && memo.checklist[1].done === true &&
+    !memo.body.includes('- [ ]') && memo.body.includes('<script>alert(1)</script>'));
+  const toggled = await ok('PATCH', `/memos/${memo.id}/checklist/0`, { done: true });
+  const badIdx = await api('PATCH', `/memos/${memo.id}/checklist/5`, { done: true });
+  check('메모: 체크리스트 체크', toggled.checklist[0].done === true && toggled.checklist[1].done === true && badIdx.status === 404);
+  const list = await ok('GET', `/memos?tag=${encodeURIComponent('검증태그')}`);
+  check('메모: 태그로 거르기·태그 목록·잔디', list.memos.length === 1 && list.memos[0].id === memo.id && list.tags.some((t) => t.tag === '검증태그') &&
+    list.heat.some((x) => x.date === today && x.n >= 2));
+  const noLink = await ok('POST', '/memos', { body: `${PREFIX} 없는 [[아무 데도 없는 제목]]` });
+  check('메모: 없는 제목은 연결하지 않음', noLink.link_found === false && noLink.linked_task_id === null && noLink.linked_plan_id === null);
+
+  const space = await ok('GET', `/spaces/${study.id}`);
+  check('스페이스: 계획·할 일·메모·이번 주 시간·연속 기록',
+    space.plans.some((p) => p.id === spPlan.id) && space.tasks.some((t) => t.id === spTask.id) && space.memos.some((m) => m.id === memo.id) &&
+    space.week_minutes >= 30 && space.streak >= 1);
+  const delMemo = await api('DELETE', `/memos/${noLink.id}`);
+  check('메모: 지우기', delMemo.status === 204 && (await api('DELETE', `/memos/${noLink.id}`)).status === 404);
 
   // ---------- 카드 5 (자동으로 볼 수 있는 것) ----------
   const xss = '<img src=x onerror="alert(1)"><script>alert(2)</script>';

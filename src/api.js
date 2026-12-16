@@ -104,7 +104,9 @@ router.get('/bootstrap', wrap(async (req, res) => {
       FROM spaces s ORDER BY s.sort_order, s.name`),
     seoulToday(),
   ]);
-  res.json({ settings: settings.rows[0], spaces: spaces.rows, today });
+  const counts = await pool.query(
+    `SELECT (SELECT count(*) FROM plans)::int AS plans, (SELECT count(*) FROM memos)::int AS memos`);
+  res.json({ settings: settings.rows[0], spaces: spaces.rows, today, counts: counts.rows[0] });
 }));
 
 router.put('/settings', wrap(async (req, res) => {
@@ -550,6 +552,172 @@ router.put('/moods/:date', wrap(async (req, res) => {
     `INSERT INTO daily_moods (mood_date, mood) VALUES ($1, $2)
      ON CONFLICT (mood_date) DO UPDATE SET mood = EXCLUDED.mood, updated_at = now() RETURNING mood_date, mood`, [d, m]);
   res.json(rows[0]);
+}));
+
+// ---------- 캘린더 ----------
+// 한 주(기본 7일) 동안 날짜별로: 타임라인에 올린 계획(planned_start)과 실제로 한 것(실행 기록)
+router.get('/calendar', wrap(async (req, res) => {
+  const start = date(req.query.start, '시작');
+  const days = Math.min(31, Math.max(1, Number(req.query.days) || 7));
+  const end = addDays(start, days - 1);
+  const planned = await pool.query(
+    `SELECT t.id AS task_id, t.plan_id, t.title, t.planned_start AS start_at,
+            t.planned_start + make_interval(mins => GREATEST(t.estimated_minutes, 30)) AS end_at,
+            t.status, p.title AS plan_title, s.name AS space_name, s.color AS space_color,
+            ((t.planned_start AT TIME ZONE 'Asia/Seoul')::date)::text AS day
+       FROM tasks t JOIN plans p ON p.id = t.plan_id LEFT JOIN spaces s ON s.id = p.space_id
+      WHERE t.deleted_at IS NULL AND t.planned_start IS NOT NULL
+        AND (t.planned_start AT TIME ZONE 'Asia/Seoul')::date BETWEEN $1 AND $2`, [start, end]);
+  const done = await pool.query(
+    `SELECT l.id AS log_id, l.task_id, t.plan_id, t.title, l.started_at AS start_at, l.ended_at AS end_at, l.actual_minutes,
+            l.blocked_reason, p.title AS plan_title, s.name AS space_name, s.color AS space_color,
+            ((l.started_at AT TIME ZONE 'Asia/Seoul')::date)::text AS day
+       FROM execution_logs l JOIN tasks t ON t.id = l.task_id JOIN plans p ON p.id = t.plan_id
+       LEFT JOIN spaces s ON s.id = p.space_id
+      WHERE t.deleted_at IS NULL AND (l.started_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN $1 AND $2`, [start, end]);
+  const due = await pool.query(
+    `SELECT t.id AS task_id, t.plan_id, t.title, t.due_date::text AS day, to_char(t.due_time, 'HH24:MI') AS due_time, t.status,
+            p.title AS plan_title, s.name AS space_name, s.color AS space_color
+       FROM tasks t JOIN plans p ON p.id = t.plan_id LEFT JOIN spaces s ON s.id = p.space_id
+      WHERE t.deleted_at IS NULL AND t.planned_start IS NULL AND t.due_date BETWEEN $1 AND $2`, [start, end]);
+  const out = Array.from({ length: days }, (_, i) => ({ date: addDays(start, i), events: [] }));
+  const byDay = Object.fromEntries(out.map((d) => [d.date, d]));
+  for (const r of planned.rows) byDay[r.day]?.events.push({ kind: 'plan', ...r });
+  for (const r of done.rows) byDay[r.day]?.events.push({ kind: 'do', ...r });
+  for (const r of due.rows) byDay[r.day]?.events.push({ kind: 'due', ...r });
+  for (const d of out) {
+    d.events.sort((a, b) => String(a.start_at ? new Date(a.start_at).toISOString() : 'z' + (a.due_time || ''))
+      .localeCompare(String(b.start_at ? new Date(b.start_at).toISOString() : 'z' + (b.due_time || ''))));
+  }
+  res.json({ start, end, days: out });
+}));
+
+// ---------- 스페이스 ----------
+router.get('/spaces/:id', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '스페이스');
+  const sp = await pool.query('SELECT id, name, color FROM spaces WHERE id = $1', [id]);
+  if (!sp.rows.length) throw new BadRequest('스페이스를 찾을 수 없어요.', 404);
+  const today = await seoulToday();
+  const wd = new Date(today + 'T00:00:00Z').getUTCDay();
+  const weekStart = addDays(today, wd === 0 ? -6 : 1 - wd);
+  const plans = await pool.query(
+    `SELECT ${PLAN_COLS} FROM plans p WHERE p.space_id = $1 ORDER BY p.start_date DESC, p.created_at DESC, p.id`, [id]);
+  const tasks = await pool.query(
+    `SELECT ${TASK_COLS}, p.title AS plan_title FROM tasks t JOIN plans p ON p.id = t.plan_id
+      WHERE p.space_id = $1 AND t.deleted_at IS NULL ORDER BY (t.status = 'done'), ${TASK_ORDER}`, [id]);
+  const week = await pool.query(
+    `SELECT COALESCE(sum(l.actual_minutes), 0)::int AS m FROM execution_logs l JOIN tasks t ON t.id = l.task_id
+       JOIN plans p ON p.id = t.plan_id
+      WHERE p.space_id = $1 AND t.deleted_at IS NULL AND (l.started_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN $2 AND $3`,
+    [id, weekStart, today]);
+  const logDays = await pool.query(
+    `SELECT DISTINCT ((l.started_at AT TIME ZONE 'Asia/Seoul')::date)::text AS d FROM execution_logs l
+       JOIN tasks t ON t.id = l.task_id JOIN plans p ON p.id = t.plan_id
+      WHERE p.space_id = $1 AND t.deleted_at IS NULL`, [id]);
+  // 연속 기록: 오늘(오늘 기록이 없으면 어제)부터 거꾸로 실행 기록이 있는 날이 이어진 수
+  const set = new Set(logDays.rows.map((r) => r.d));
+  let streak = 0; let d = set.has(today) ? today : addDays(today, -1);
+  while (set.has(d)) { streak++; d = addDays(d, -1); }
+  const memos = await pool.query(
+    `SELECT ${MEMO_COLS} FROM memos m
+       LEFT JOIN plans lp ON lp.id = m.linked_plan_id LEFT JOIN tasks lt ON lt.id = m.linked_task_id
+       LEFT JOIN plans ltp ON ltp.id = lt.plan_id
+      WHERE $2 = ANY(m.tags) OR lp.space_id = $1 OR ltp.space_id = $1
+      ORDER BY m.created_at DESC, m.id LIMIT 50`, [id, sp.rows[0].name]);
+  res.json({ ...sp.rows[0], week_start: weekStart, week_minutes: week.rows[0].m, streak, plans: plans.rows, tasks: tasks.rows, memos: memos.rows });
+}));
+
+// ---------- 메모 ----------
+const MEMO_COLS = `m.id, m.body, m.tags, m.checklist, m.linked_plan_id, m.linked_task_id, m.created_at, m.updated_at,
+  (SELECT title FROM plans WHERE id = m.linked_plan_id) AS linked_plan_title,
+  (SELECT title FROM tasks WHERE id = m.linked_task_id AND deleted_at IS NULL) AS linked_task_title,
+  (SELECT plan_id FROM tasks WHERE id = m.linked_task_id AND deleted_at IS NULL) AS linked_task_plan_id`;
+
+// 입력 한 덩어리에서 #태그, [[연결]], 체크리스트(- [ ] / - [x]) 줄을 나눈다.
+function parseMemo(raw) {
+  const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+  const checklist = [];
+  const keep = [];
+  for (const line of lines) {
+    const m = line.match(/^\s*(?:[-*]\s*)?(?:\[( |x|X)\]|(☐|☑))\s+(.+)$/);
+    if (m) checklist.push({ text: m[3].trim().slice(0, 200), done: m[1] ? m[1] !== ' ' : m[2] === '☑' });
+    else keep.push(line);
+  }
+  const body = keep.join('\n').trim();
+  const tagSet = [];
+  for (const t of body.matchAll(/(^|\s)#([^\s#[\]]{1,30})/g)) if (!tagSet.includes(t[2])) tagSet.push(t[2]);
+  // 제목 안에 ']'가 있어도 되도록 가장 가까운 ']]'(뒤에 ']'가 더 없는 것)까지를 제목으로 본다.
+  const link = (body.match(/\[\[(.{1,200}?)\]\](?!\])/) || [])[1];
+  return { body, tags: tagSet.slice(0, 10), checklist: checklist.slice(0, 30), link: link ? link.trim() : null };
+}
+
+async function findLink(text) {
+  if (!text) return { plan: null, task: null };
+  const task = await pool.query(
+    `SELECT id FROM tasks WHERE deleted_at IS NULL AND lower(title) = lower($1) ORDER BY created_at DESC LIMIT 1`, [text]);
+  if (task.rows.length) return { plan: null, task: task.rows[0].id };
+  const plan = await pool.query(`SELECT id FROM plans WHERE lower(title) = lower($1) ORDER BY created_at DESC LIMIT 1`, [text]);
+  if (plan.rows.length) return { plan: plan.rows[0].id, task: null };
+  return { plan: null, task: null };
+}
+
+router.get('/memos', wrap(async (req, res) => {
+  const tag = typeof req.query.tag === 'string' ? req.query.tag.trim().replace(/^#/, '').slice(0, 30) : '';
+  const vals = []; let where = '';
+  if (tag) { vals.push(tag); where = 'WHERE $1 = ANY(m.tags)'; }
+  const memos = await pool.query(`SELECT ${MEMO_COLS} FROM memos m ${where} ORDER BY m.created_at DESC, m.id LIMIT 200`, vals);
+  const today = await seoulToday();
+  const from = addDays(today, -83);
+  const heat = await pool.query(
+    `SELECT d::text AS date, count(*)::int AS n FROM (
+        SELECT (created_at AT TIME ZONE 'Asia/Seoul')::date AS d FROM memos
+        UNION ALL
+        SELECT (l.started_at AT TIME ZONE 'Asia/Seoul')::date FROM execution_logs l JOIN tasks t ON t.id = l.task_id WHERE t.deleted_at IS NULL
+      ) x WHERE d BETWEEN $1 AND $2 GROUP BY d`, [from, today]);
+  const tags = await pool.query(
+    `SELECT tg AS tag, count(*)::int AS n FROM memos, unnest(tags) tg GROUP BY tg ORDER BY n DESC, tg LIMIT 30`);
+  const yearAgo = await pool.query(
+    `SELECT ${MEMO_COLS} FROM memos m WHERE (m.created_at AT TIME ZONE 'Asia/Seoul')::date = ($1::date - interval '1 year')::date
+      ORDER BY m.created_at`, [today]);
+  res.json({ today, heat_from: from, heat: heat.rows, tags: tags.rows, year_ago: yearAgo.rows, memos: memos.rows, tag });
+}));
+
+async function getMemo(id) {
+  const { rows } = await pool.query(`SELECT ${MEMO_COLS} FROM memos m WHERE m.id = $1`, [id]);
+  if (!rows.length) throw new BadRequest('메모를 찾을 수 없어요.', 404);
+  return rows[0];
+}
+
+router.post('/memos', wrap(async (req, res) => {
+  const raw = text((req.body || {}).body, '메모', 5000);
+  const p = parseMemo(raw);
+  if (!p.body && !p.checklist.length) throw new BadRequest('메모를 적어 주세요.');
+  const link = await findLink(p.link);
+  const { rows } = await pool.query(
+    `INSERT INTO memos (body, tags, checklist, linked_plan_id, linked_task_id) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [p.body, p.tags, JSON.stringify(p.checklist), link.plan, link.task]);
+  const memo = await getMemo(rows[0].id);
+  res.status(201).json({ ...memo, link_text: p.link, link_found: !!(link.plan || link.task) });
+}));
+
+// 체크리스트 한 줄 체크/해제
+router.patch('/memos/:id/checklist/:idx', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '메모');
+  const idx = Number(req.params.idx);
+  if (!Number.isInteger(idx) || idx < 0 || idx > 100) throw new BadRequest('체크리스트 줄이 올바르지 않아요.');
+  const done = !!(req.body || {}).done;
+  const { rowCount } = await pool.query(
+    `UPDATE memos SET checklist = jsonb_set(checklist, ARRAY[$2::text, 'done'], to_jsonb($3::boolean)), updated_at = now()
+      WHERE id = $1 AND jsonb_array_length(checklist) > $2`, [id, idx, done]);
+  if (!rowCount) throw new BadRequest('체크리스트 줄을 찾을 수 없어요.', 404);
+  res.json(await getMemo(id));
+}));
+
+router.delete('/memos/:id', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '메모');
+  const { rowCount } = await pool.query('DELETE FROM memos WHERE id = $1', [id]);
+  if (!rowCount) throw new BadRequest('메모를 찾을 수 없어요.', 404);
+  res.status(204).end();
 }));
 
 // ---------- 내보내기 (T06-C36) ----------
