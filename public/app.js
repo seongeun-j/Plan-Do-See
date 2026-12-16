@@ -174,6 +174,25 @@ async function render() {
 }
 
 // ---------- 대화상자 (폼) ----------
+// 시각 칸: 브라우저 시각 입력은 한국어에서 '오전/오후'부터 골라야 해서 숫자만 치면 비어 버린다.
+// 그래서 글자 칸으로 받고 9:30, 0930, 930, 21시 30분, 오후 9:30, 9:30pm 같은 꼴을 HH:MM으로 바꾼다.
+function parseTime(raw) {
+  let s = String(raw || '').trim().toLowerCase().replace(/\s+/g, '');
+  if (!s) return '';
+  let pm = null;
+  if (/^(오후|pm|p)|(오후|pm|p)$/.test(s)) pm = true;
+  else if (/^(오전|am|a)|(오전|am|a)$/.test(s)) pm = false;
+  s = s.replace(/오후|오전|pm|am|p|a/g, '').replace(/분$/, '');
+  let m = s.match(/^(\d{1,2})[:.시](\d{1,2})?(?::\d{2})?$/) || s.match(/^(\d{1,2})$/);
+  let hh; let mm;
+  if (m) { hh = Number(m[1]); mm = Number(m[2] || 0); }
+  else if ((m = s.match(/^(\d{3,4})$/))) { hh = Number(s.slice(0, -2)); mm = Number(s.slice(-2)); }
+  else return null;
+  if (pm === true && hh < 12) hh += 12;
+  if (pm === false && hh === 12) hh = 0;
+  if (hh > 23 || mm > 59) return null;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
 function field(f) {
   const id = 'f-' + f.name;
   let input;
@@ -181,6 +200,10 @@ function field(f) {
   else if (f.type === 'select') {
     input = h('select', { id, name: f.name, required: f.required },
       f.options.map(([v, l]) => h('option', { value: v, selected: String(v) === String(f.value ?? '') }, l)));
+  } else if (f.type === 'time') {
+    input = h('input', { id, name: f.name, type: 'text', 'data-time': '1', required: f.required, maxlength: 12, autocomplete: 'off',
+      placeholder: f.placeholder || '예: 9:30, 21:30' });
+    input.addEventListener('blur', () => { const t = parseTime(input.value); if (t) input.value = t; });
   } else {
     input = h('input', { id, name: f.name, type: f.type || 'text', maxlength: f.max, required: f.required, min: f.min, step: f.step, placeholder: f.placeholder, inputmode: f.inputmode });
   }
@@ -199,6 +222,11 @@ function openForm({ title, fields, submit = '저장', onSubmit, extra }) {
     e.preventDefault();
     err.textContent = '';
     const values = Object.fromEntries(new FormData(form).entries());
+    for (const inp of form.querySelectorAll('[data-time]')) {
+      const t = parseTime(inp.value);
+      if (t === null) { err.textContent = `'${inp.value}'는 시각으로 읽을 수 없어요. 9:30이나 21:30처럼 적어 주세요.`; inp.focus(); return; }
+      inp.value = t; values[inp.name] = t;
+    }
     btn.disabled = true;
     try { await onSubmit(values); dlg.close(); } catch (ex) { err.textContent = ex.message; } finally { btn.disabled = false; }
   });
@@ -289,13 +317,19 @@ async function logForm(taskId) {
     if (!opts.length) { toast('먼저 할 일을 하나 만들어 주세요'); return taskForm(); }
   }
   const d = state.view === 'today' && state.dayDate ? state.dayDate : state.today;
+  let defStart = ''; let defEnd = '';
+  if (d === state.today) {
+    const now = seoul(new Date().toISOString()).time;
+    const [hh, mm] = now.split(':').map(Number);
+    defEnd = now; defStart = `${String(Math.max(0, hh - 1)).padStart(2, '0')}:${String(hh >= 1 ? mm : 0).padStart(2, '0')}`;
+  }
   openForm({
     title: '오늘 한 것 적기',
     extra: h('p', { class: 'small mute', style: { margin: 0 } }, '실제로 한 시간을 따로 남겨요. 원래 계획 값은 바뀌지 않아요.'),
     fields: [
       taskId ? null : { name: 'task_id', label: '어떤 할 일을 했나요', type: 'select', options: opts },
       { name: 'date', label: '날짜', type: 'date', required: true, value: d },
-      [{ name: 'start', label: '시작 시각', type: 'time', required: true }, { name: 'end', label: '끝난 시각', type: 'time', required: true }],
+      [{ name: 'start', label: '시작 시각', type: 'time', required: true, value: defStart }, { name: 'end', label: '끝난 시각', type: 'time', required: true, value: defEnd }],
       { name: 'blocked_reason', label: '막혔던 점 (선택)', type: 'textarea', max: 500, placeholder: '막힌 데가 있었다면 적어 두세요' },
     ].filter(Boolean),
     submit: '기록 남기기',
