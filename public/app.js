@@ -1,0 +1,845 @@
+'use strict';
+/* Plan-Do-See 다이어리 프런트엔드 (바닐라 JS, 빌드 도구 없음)
+   규칙: 사용자 입력은 textContent로만 화면에 넣는다. innerHTML은 쓰지 않는다. */
+
+// ---------- DOM 도우미 ----------
+function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  if (props) {
+    for (const [k, v] of Object.entries(props)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'style') Object.assign(el.style, v);
+      else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+      else if (k === 'value') el.value = v;
+      else if (k === 'checked' || k === 'selected' || k === 'disabled') el[k] = !!v;
+      else el.setAttribute(k, v === true ? '' : String(v));
+    }
+  }
+  append(el, children);
+  return el;
+}
+function append(el, children) {
+  for (const c of children.flat(Infinity)) {
+    if (c === null || c === undefined || c === false) continue;
+    el.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+const SVGNS = 'http://www.w3.org/2000/svg';
+function icon(d, size = 16, sw = 1.8) {
+  const s = document.createElementNS(SVGNS, 'svg');
+  s.setAttribute('width', size); s.setAttribute('height', size); s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', sw);
+  s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(SVGNS, 'path'); p.setAttribute('d', d); s.appendChild(p);
+  return s;
+}
+function folderIcon(color) {
+  const s = document.createElementNS(SVGNS, 'svg');
+  s.setAttribute('width', 18); s.setAttribute('height', 15); s.setAttribute('viewBox', '0 0 24 20'); s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(SVGNS, 'path');
+  p.setAttribute('d', 'M2 4a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z');
+  p.setAttribute('fill', color); p.setAttribute('fill-opacity', '0.35'); p.setAttribute('stroke', color); p.setAttribute('stroke-width', '1.5');
+  s.appendChild(p);
+  return s;
+}
+const $ = (id) => document.getElementById(id);
+
+// ---------- 서버 호출 ----------
+async function api(method, path, body, headers = {}) {
+  const opt = { method, headers: { ...headers } };
+  if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  const res = await fetch('/api' + path, opt);
+  if (res.status === 204) return null;
+  let data = null;
+  try { data = await res.json(); } catch { /* 빈 응답 */ }
+  if (!res.ok) throw new Error((data && data.error) || `요청이 실패했어요 (${res.status})`);
+  return data;
+}
+function newKey() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const x = [...b].map((v) => v.toString(16).padStart(2, '0')).join('');
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+}
+
+// ---------- 시간 (저장은 UTC, 표시·'오늘'은 서울) ----------
+const TZ = 'Asia/Seoul';
+const WD = ['일', '월', '화', '수', '목', '금', '토'];
+const partsFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+function seoul(iso) {
+  const p = Object.fromEntries(partsFmt.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hh: Number(p.hour), mm: Number(p.minute), time: `${p.hour}:${p.minute}` };
+}
+const dParts = (d) => { const [y, m, dd] = d.split('-').map(Number); return { y, m, d: dd, wd: new Date(Date.UTC(y, m - 1, dd)).getUTCDay() }; };
+function addDays(d, n) { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
+function mondayOf(d) { const wd = dParts(d).wd; return addDays(d, wd === 0 ? -6 : 1 - wd); }
+const md = (d) => { const p = dParts(d); return `${p.m}월 ${p.d}일`; };
+const mdShort = (d) => { const p = dParts(d); return `${p.m}/${p.d}`; };
+const seoulISO = (d, t) => `${d}T${t}:00+09:00`;
+function fmtMin(m) {
+  m = Math.round(Number(m) || 0);
+  const sign = m < 0 ? '−' : '';
+  const a = Math.abs(m); const hh = Math.floor(a / 60); const mm = a % 60;
+  if (!hh) return `${sign}${mm}분`;
+  return mm ? `${sign}${hh}시간 ${mm}분` : `${sign}${hh}시간`;
+}
+const PRI = { high: '높음', medium: '보통', low: '낮음' };
+
+// ---------- 상태 ----------
+const state = {
+  settings: null, spaces: [], today: null,
+  view: 'today', dayDate: null,
+  planId: null, filter: 'all', q: '', open: new Set(), flashTaskId: null,
+  retroStart: null, retroPlanId: null, statKey: 'plan_count',
+  pending: {}, // 할 일별 진행 중인 완료 요청의 Idempotency-Key
+};
+let ticker = null;
+
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 2600);
+}
+function fail(err) { console.error(err); toast(err.message || '문제가 생겼어요.'); }
+
+// ---------- 설정 적용 ----------
+function applySettings() {
+  const s = state.settings; const root = document.documentElement;
+  root.dataset.theme = s.theme; root.dataset.font = s.font; root.dataset.size = s.font_size;
+  $('side-title').textContent = s.diary_title;
+  document.title = `${s.diary_title} · Plan-Do-See`;
+}
+
+// ---------- 사이드바 ----------
+const NAV = [
+  ['today', '오늘', 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2'],
+  ['plan', '계획 · 할 일', 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01'],
+  ['diary', '돌아보기', 'M5 4h11l3 3v13H5zM9 10h6M9 14h6'],
+];
+function renderSide() {
+  const t = dParts(state.today);
+  $('side-date').textContent = `${t.m}월 ${t.d}일 ${WD[t.wd]}요일`;
+  const nav = $('nav'); nav.replaceChildren();
+  for (const [id, label, d] of NAV) {
+    nav.appendChild(h('button', { type: 'button', class: 'nav-btn', 'aria-current': state.view === id ? 'page' : null, onClick: () => go(id) },
+      icon(d), h('span', null, label)));
+  }
+  const sp = $('spaces'); sp.replaceChildren();
+  for (const s of state.spaces) {
+    sp.appendChild(h('div', { class: 'space-btn', title: `${s.name} · 남은 할 일 ${s.open_tasks}개` },
+      folderIcon(s.color), h('span', null, s.name), h('span', { class: 'nav-count' }, s.open_tasks)));
+  }
+}
+async function refreshSpaces() {
+  const b = await api('GET', '/bootstrap');
+  state.spaces = b.spaces; state.today = b.today; renderSide();
+}
+
+function go(view, extra = {}) {
+  Object.assign(state, { view }, extra);
+  render();
+}
+
+async function render() {
+  clearInterval(ticker); ticker = null;
+  renderSide();
+  const main = $('main');
+  main.classList.toggle('fixed', state.view === 'today');
+  const view = $('view');
+  try {
+    let node;
+    if (state.view === 'today') node = await viewToday();
+    else if (state.view === 'plan') node = await viewPlan();
+    else if (state.view === 'diary') node = await viewDiary();
+    else node = viewSettings();
+    view.replaceChildren(node);
+    if (state.view !== 'today') main.scrollTop = 0;
+    if (state.flashTaskId) flashTask();
+  } catch (err) {
+    view.replaceChildren(h('div', { class: 'empty' }, '화면을 불러오지 못했어요. ', err.message));
+  }
+}
+
+// ---------- 대화상자 (폼) ----------
+function field(f) {
+  const id = 'f-' + f.name;
+  let input;
+  if (f.type === 'textarea') input = h('textarea', { id, name: f.name, maxlength: f.max, required: f.required, placeholder: f.placeholder, rows: 3 });
+  else if (f.type === 'select') {
+    input = h('select', { id, name: f.name, required: f.required },
+      f.options.map(([v, l]) => h('option', { value: v, selected: String(v) === String(f.value ?? '') }, l)));
+  } else {
+    input = h('input', { id, name: f.name, type: f.type || 'text', maxlength: f.max, required: f.required, min: f.min, step: f.step, placeholder: f.placeholder, inputmode: f.inputmode });
+  }
+  if (f.type !== 'select' && f.value !== undefined && f.value !== null) input.value = f.value;
+  return h('div', { class: 'field' }, h('label', { for: id }, f.label), input, f.help ? h('div', { class: 'help' }, f.help) : null);
+}
+function openForm({ title, fields, submit = '저장', onSubmit, extra }) {
+  const dlg = $('dlg');
+  const err = h('div', { class: 'dlg-err', role: 'alert' });
+  const body = fields.map((f) => (Array.isArray(f) ? h('div', { class: 'field-row' }, f.map(field)) : field(f)));
+  const btn = h('button', { type: 'submit', class: 'btn-dark' }, submit);
+  const form = h('form', { class: 'dlg', method: 'dialog', novalidate: true },
+    h('h2', null, title), extra || null, body, err,
+    h('div', { class: 'dlg-acts' }, h('button', { type: 'button', class: 'btn-line', onClick: () => dlg.close() }, '닫기'), btn));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    const values = Object.fromEntries(new FormData(form).entries());
+    btn.disabled = true;
+    try { await onSubmit(values); dlg.close(); } catch (ex) { err.textContent = ex.message; } finally { btn.disabled = false; }
+  });
+  dlg.replaceChildren(form);
+  dlg.showModal();
+  const first = form.querySelector('input, textarea, select'); if (first) first.focus();
+}
+const toMinutes = (hh, mm) => {
+  const a = hh === '' || hh === undefined ? 0 : Number(hh); const b = mm === '' || mm === undefined ? 0 : Number(mm);
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) throw new Error('예상 시간은 0 이상의 정수로 적어 주세요.');
+  return a * 60 + b;
+};
+const spaceOptions = () => [['', '없음'], ...state.spaces.map((s) => [s.id, s.name])];
+
+function planForm(plan) {
+  const est = plan ? plan.estimated_minutes : 0;
+  openForm({
+    title: plan ? '계획 고치기' : '새 계획 세우기',
+    extra: plan ? h('p', { class: 'small mute', style: { margin: 0 } }, '고쳐도 처음 세운 계획은 "이 계획이 걸어온 길"에 그대로 남아요.') : null,
+    fields: [
+      { name: 'title', label: '계획 제목', max: 100, required: true, value: plan?.title, placeholder: '지금 실제로 하고 있는 일 하나' },
+      [{ name: 'start_date', label: '시작', type: 'date', required: true, value: plan?.start_date || state.today },
+        { name: 'end_date', label: '끝', type: 'date', required: true, value: plan?.end_date || addDays(state.today, 13) }],
+      [{ name: 'priority', label: '우선순위', type: 'select', value: plan?.priority || 'medium', options: [['high', '높음'], ['medium', '보통'], ['low', '낮음']] },
+        { name: 'space_id', label: '스페이스', type: 'select', value: plan?.space_id || '', options: spaceOptions() }],
+      { name: 'success_criteria', label: '이렇게 되면 성공', type: 'textarea', max: 1000, required: true, value: plan?.success_criteria, placeholder: '기간이 끝났을 때 무엇이 되어 있으면 성공인가요?' },
+      [{ name: 'est_h', label: '예상 시간 (시간)', type: 'number', min: 0, step: 1, value: Math.floor(est / 60), inputmode: 'numeric' },
+        { name: 'est_m', label: '(분)', type: 'number', min: 0, step: 1, value: est % 60, inputmode: 'numeric' }],
+    ],
+    submit: plan ? '고친 내용 저장' : '계획 저장',
+    onSubmit: async (v) => {
+      const body = { title: v.title, start_date: v.start_date, end_date: v.end_date, priority: v.priority, space_id: v.space_id || null,
+        success_criteria: v.success_criteria, estimated_minutes: toMinutes(v.est_h, v.est_m) };
+      if (plan) {
+        const r = await api('PATCH', `/plans/${plan.id}`, body);
+        toast(r.revision ? `고쳤어요 · ${r.revision.revision_no}번째 기록으로 남겼어요` : '바뀐 내용이 없어요');
+      } else {
+        const p = await api('POST', '/plans', body);
+        state.planId = p.id; toast('계획을 세웠어요');
+      }
+      await refreshSpaces();
+      go('plan');
+    },
+  });
+}
+
+async function taskForm(task, planId) {
+  const plans = await api('GET', '/plans');
+  if (!plans.length) { toast('먼저 계획을 하나 세워 주세요'); return planForm(); }
+  const est = task ? task.estimated_minutes : 0;
+  const ps = task && task.planned_start ? seoul(task.planned_start) : null;
+  const fields = [
+    { name: 'title', label: '할 일', max: 200, required: true, value: task?.title },
+    task ? null : { name: 'plan_id', label: '어느 계획의 할 일인가요', type: 'select', value: planId || state.planId || plans[0].id, options: plans.map((p) => [p.id, p.title]) },
+    [{ name: 'due_date', label: '마감일', type: 'date', value: task ? task.due_date : (state.view === 'today' ? state.dayDate : '') },
+      { name: 'due_time', label: '마감 시각 (선택)', type: 'time', value: task?.due_time || '' }],
+    [{ name: 'priority', label: '우선순위', type: 'select', value: task?.priority || 'medium', options: [['high', '높음'], ['medium', '보통'], ['low', '낮음']] },
+      { name: 'tags', label: '태그', value: task ? task.tags.join(', ') : '', placeholder: '공부, 복습', help: '쉼표로 나눠 적어요. # 없이' }],
+    [{ name: 'est_h', label: '예상 시간 (시간)', type: 'number', min: 0, step: 1, value: Math.floor(est / 60) },
+      { name: 'est_m', label: '(분)', type: 'number', min: 0, step: 1, value: est % 60 }],
+    [{ name: 'ps_date', label: '타임라인에 올릴 날 (선택)', type: 'date', value: ps ? ps.date : '' },
+      { name: 'ps_time', label: '시작 시각', type: 'time', value: ps ? ps.time : '' }],
+  ].filter(Boolean);
+  openForm({
+    title: task ? '할 일 고치기' : '할 일 추가',
+    fields,
+    submit: task ? '고친 내용 저장' : '추가',
+    onSubmit: async (v) => {
+      if ((v.ps_date && !v.ps_time) || (!v.ps_date && v.ps_time)) throw new Error('타임라인에 올리려면 날과 시작 시각을 둘 다 적어 주세요.');
+      const body = { title: v.title, due_date: v.due_date || null, due_time: v.due_time || null, priority: v.priority, tags: v.tags,
+        estimated_minutes: toMinutes(v.est_h, v.est_m), planned_start: v.ps_date ? seoulISO(v.ps_date, v.ps_time) : null };
+      if (task) { await api('PATCH', `/tasks/${task.id}`, body); toast('할 일을 고쳤어요'); }
+      else { await api('POST', `/plans/${v.plan_id}/tasks`, body); state.planId = v.plan_id; toast('할 일을 추가했어요'); }
+      await refreshSpaces();
+      render();
+    },
+  });
+}
+
+async function logForm(taskId) {
+  let opts = [];
+  if (!taskId) {
+    const plans = await api('GET', '/plans');
+    for (const p of plans) {
+      const r = await api('GET', `/plans/${p.id}/tasks`);
+      opts.push(...r.tasks.map((t) => [t.id, `${t.title} · ${p.title}`]));
+    }
+    if (!opts.length) { toast('먼저 할 일을 하나 만들어 주세요'); return taskForm(); }
+  }
+  const d = state.view === 'today' && state.dayDate ? state.dayDate : state.today;
+  openForm({
+    title: '오늘 한 것 적기',
+    extra: h('p', { class: 'small mute', style: { margin: 0 } }, '실제로 한 시간을 따로 남겨요. 원래 계획 값은 바뀌지 않아요.'),
+    fields: [
+      taskId ? null : { name: 'task_id', label: '어떤 할 일을 했나요', type: 'select', options: opts },
+      { name: 'date', label: '날짜', type: 'date', required: true, value: d },
+      [{ name: 'start', label: '시작 시각', type: 'time', required: true }, { name: 'end', label: '끝난 시각', type: 'time', required: true }],
+      { name: 'blocked_reason', label: '막혔던 점 (선택)', type: 'textarea', max: 500, placeholder: '막힌 데가 있었다면 적어 두세요' },
+    ].filter(Boolean),
+    submit: '기록 남기기',
+    onSubmit: async (v) => {
+      if (!v.start || !v.end) throw new Error('시작 시각과 끝난 시각을 적어 주세요.');
+      const endDate = v.end < v.start ? addDays(v.date, 1) : v.date; // 자정을 넘긴 기록
+      await api('POST', `/tasks/${taskId || v.task_id}/logs`, {
+        started_at: seoulISO(v.date, v.start), ended_at: seoulISO(endDate, v.end), blocked_reason: v.blocked_reason || null,
+      });
+      toast('기록을 남겼어요');
+      render();
+    },
+  });
+}
+
+function blockedForm(log) {
+  openForm({
+    title: '막혔어요',
+    extra: h('p', { class: 'small mute', style: { margin: 0 } }, `'${log.task_title}' 기록을 여기서 끝내고, 막힌 이유를 같이 남겨요.`),
+    fields: [{ name: 'reason', label: '어디서 막혔나요', type: 'textarea', max: 500, required: true }],
+    submit: '남기고 끝내기',
+    onSubmit: async (v) => {
+      if (!v.reason.trim()) throw new Error('막힌 이유를 한 줄이라도 적어 주세요.');
+      await api('POST', `/logs/${log.id}/end`, { blocked_reason: v.reason });
+      toast('막힌 이유와 함께 기록을 끝냈어요');
+      render();
+    },
+  });
+}
+
+function newRecordMenu() {
+  const dlg = $('dlg');
+  const pick = (fn) => () => { dlg.close(); fn(); };
+  dlg.replaceChildren(h('div', { class: 'dlg' },
+    h('h2', null, '무엇을 남길까요?'),
+    h('button', { type: 'button', class: 'btn-dark', onClick: pick(() => logForm()) }, '오늘 한 것 적기'),
+    h('button', { type: 'button', class: 'btn-acc', onClick: pick(() => taskForm()) }, '할 일 추가'),
+    h('button', { type: 'button', class: 'btn-line', onClick: pick(() => planForm()) }, '새 계획 세우기'),
+    h('div', { class: 'dlg-acts' }, h('button', { type: 'button', class: 'btn-text', onClick: () => dlg.close() }, '닫기'))));
+  dlg.showModal();
+}
+
+// ---------- 완료 / 완료 취소 (멱등) ----------
+async function toggleTask(task) {
+  try {
+    if (task.status === 'done' && !state.pending[task.id]) {
+      await api('POST', `/tasks/${task.id}/undo`);
+      toast('다시 진행 중으로 돌렸어요');
+    } else {
+      // 같은 할 일에 대한 요청이 끝나기 전까지는 같은 키를 다시 보낸다 → 서버가 한 건만 남긴다.
+      const key = state.pending[task.id] || (state.pending[task.id] = newKey());
+      try {
+        const r = await api('POST', `/tasks/${task.id}/complete`, undefined, { 'Idempotency-Key': key });
+        if (!r.duplicate) toast('완료했어요');
+      } finally { delete state.pending[task.id]; }
+    }
+    await refreshSpaces();
+    render();
+  } catch (err) { fail(err); }
+}
+function checkBtn(task) {
+  const done = task.status === 'done';
+  return h('button', {
+    type: 'button', class: `check${done ? ' on' : ''}${task.is_late ? ' late' : ''}`,
+    'aria-label': done ? `'${task.title}' 완료 취소` : `'${task.title}' 완료 표시`, 'aria-pressed': done ? 'true' : 'false',
+    onClick: () => toggleTask(task),
+  }, done ? '✓' : '');
+}
+
+// ---------- 오늘 ----------
+const HOUR_PX = 36; const START_H = 7; const END_H = 24;
+function blockPos(startIso, minutesLen, dayDate) {
+  const s = seoul(startIso);
+  let top = s.date < dayDate ? 0 : (s.hh - START_H + s.mm / 60) * HOUR_PX;
+  top = Math.max(0, Math.min(top, (END_H - START_H) * HOUR_PX - HOUR_PX));
+  const hgt = Math.max((minutesLen / 60) * HOUR_PX, HOUR_PX * 0.75);
+  return { top: top + 'px', height: Math.min(hgt, (END_H - START_H) * HOUR_PX - top) + 'px' };
+}
+
+async function viewToday() {
+  if (!state.dayDate) state.dayDate = state.today;
+  const day = state.dayDate;
+  const data = await api('GET', `/today?date=${day}`);
+  const p = dParts(day);
+  const isToday = day === state.today;
+  const todays = data.tasks;
+  const doneN = todays.filter((t) => t.status === 'done').length;
+
+  const mon = mondayOf(day);
+  const strip = h('div', { class: 'week-strip', role: 'group', 'aria-label': '이번 주 날짜' },
+    Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(mon, i); const dp = dParts(d);
+      return h('button', { type: 'button', class: 'week-day', 'aria-current': d === day ? 'date' : null, 'aria-label': md(d), onClick: () => { state.dayDate = d; render(); } },
+        h('div', { class: 'w' }, WD[dp.wd]), h('div', { class: 'n' }, dp.d));
+    }));
+
+  // 타임라인: 왼쪽 계획(점선), 오른쪽 실제로 한 것(채운 블록)
+  const totalH = (END_H - START_H) * HOUR_PX;
+  const hours = h('div', { class: 'tl-hours', style: { height: totalH + 'px' } },
+    Array.from({ length: END_H - START_H + 1 }, (_, i) => h('div', { style: { top: Math.max(0, i * HOUR_PX - 6) + 'px' } }, `${String(START_H + i).padStart(2, '0')}:00`)));
+  const planCol = h('div', { class: 'tl-col', style: { height: totalH + 'px' }, 'aria-label': '계획' });
+  for (const t of todays) {
+    if (!t.planned_start || seoul(t.planned_start).date !== day) continue;
+    const s = seoul(t.planned_start);
+    const end = seoul(new Date(new Date(t.planned_start).getTime() + t.estimated_minutes * 60000).toISOString());
+    planCol.appendChild(h('div', { class: 'blk plan', style: { ...blockPos(t.planned_start, t.estimated_minutes, day), borderColor: t.space_color || undefined } },
+      h('div', { class: 't one' }, t.title), h('div', { class: 's one' }, `${s.time} – ${end.time}`)));
+  }
+  const doCol = h('div', { class: 'tl-col', style: { height: totalH + 'px' }, 'aria-label': '실제로 한 것' });
+  const now = Date.now();
+  for (const l of data.logs) {
+    const endMs = l.ended_at ? new Date(l.ended_at).getTime() : now;
+    const mins = (endMs - new Date(l.started_at).getTime()) / 60000;
+    doCol.appendChild(h('div', { class: 'blk do', style: { ...blockPos(l.started_at, mins, day), background: l.space_color || undefined }, title: l.blocked_reason ? `막힘: ${l.blocked_reason}` : null },
+      h('div', { class: 't one' }, l.task_title, l.ended_at ? '' : ' · 하는 중'),
+      h('div', { class: 's one' }, `${seoul(l.started_at).time} – ${l.ended_at ? seoul(l.ended_at).time : '지금'}`, l.blocked_reason ? ' · 막힘' : '')));
+  }
+  const nowS = seoul(new Date().toISOString());
+  if (isToday && nowS.hh >= START_H) {
+    doCol.appendChild(h('div', { class: 'tl-line', style: { top: ((nowS.hh - START_H + nowS.mm / 60) * HOUR_PX) + 'px' } }));
+  }
+  const tlBody = h('div', { class: 'tl-body scr' }, hours, planCol, doCol);
+
+  const left = h('section', { class: 'today-left' },
+    h('div', { class: 'today-head' },
+      h('h1', { class: 'today-num' }, p.d),
+      h('div', { style: { paddingBottom: '6px' } },
+        h('div', { class: 'today-wd' }, WD[p.wd]),
+        h('div', { class: 'mute', style: { marginTop: '2px' } }, `${p.m}월 · 할 일 ${todays.length}개 중 ${doneN}개 완료`)),
+      h('div', { style: { marginLeft: 'auto', display: 'flex', gap: '6px' } },
+        isToday ? null : h('button', { type: 'button', class: 'btn-line', onClick: () => { state.dayDate = state.today; render(); } }, '오늘로'),
+        h('button', { type: 'button', class: 'btn-dark', onClick: () => taskForm() }, '+ 할 일'))),
+    strip,
+    h('div', { class: 'card timeline-card' },
+      h('div', { class: 'tl-legend' }, h('b', { style: { fontSize: '15px' } }, '타임라인'),
+        h('span', { class: 'k' }, h('span', { class: 'tl-sw-plan' }), '계획'),
+        h('span', { class: 'k' }, h('span', { class: 'tl-sw-do' }), '실제로 한 것'),
+        isToday ? h('span', { class: 'tl-now', id: 'tl-now' }, `지금 ${nowS.time}`) : null),
+      tlBody));
+
+  // 오른쪽: 지금 하는 중 / 오늘 할 일 / 지난주의 나에게서
+  let timer;
+  if (data.running) {
+    const r = data.running;
+    const clock = h('div', { class: 'clock', 'aria-live': 'off' }, '0:00');
+    const tick = () => {
+      const s = Math.max(0, Math.floor((Date.now() - new Date(r.started_at).getTime()) / 1000));
+      const hh = Math.floor(s / 3600); const mm = Math.floor((s % 3600) / 60); const ss = s % 60;
+      clock.textContent = hh ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${mm}:${String(ss).padStart(2, '0')}`;
+    };
+    tick(); ticker = setInterval(tick, 1000);
+    timer = h('div', { class: 'timer' },
+      h('div', { class: 'lbl' }, '지금 하는 중'),
+      h('div', { class: 'one', style: { fontWeight: 600, marginTop: '4px' } }, r.task_title),
+      clock,
+      h('div', { class: 'acts' },
+        h('button', { type: 'button', class: 'btn-acc', onClick: async () => { try { await api('POST', `/logs/${r.id}/end`, {}); toast('기록했어요'); render(); } catch (e) { fail(e); } } }, '끝내기'),
+        h('button', { type: 'button', class: 'btn-on-dark', onClick: () => blockedForm(r) }, '막혔어요')));
+  } else {
+    const open = todays.filter((t) => t.status === 'open');
+    const sel = h('select', { 'aria-label': '시작할 할 일' }, open.length ? open.map((t) => h('option', { value: t.id }, t.title)) : h('option', { value: '' }, '오늘 할 일이 없어요'));
+    timer = h('div', { class: 'timer' },
+      h('div', { class: 'lbl' }, '지금 하는 중'),
+      h('div', { style: { fontWeight: 600, marginTop: '4px' } }, '아직 시작한 일이 없어요'),
+      sel,
+      h('div', { class: 'acts' },
+        h('button', { type: 'button', class: 'btn-acc', disabled: !open.length, onClick: async () => {
+          try { await api('POST', `/tasks/${sel.value}/logs`, { mode: 'start' }); toast('시작했어요'); render(); } catch (e) { fail(e); }
+        } }, '시작하기'),
+        h('button', { type: 'button', class: 'btn-on-dark', onClick: () => logForm() }, '지난 것 적기')));
+  }
+
+  const list = h('div', { class: 'card list-card' }, h('h2', null, '오늘 할 일'),
+    todays.length ? todays.map((t) => {
+      let meta = ''; let hot = false;
+      if (data.running && data.running.task_id === t.id) meta = '지금 하는 중';
+      else if (t.is_late) { meta = `${mdShort(t.due_date)}까지였어요`; hot = true; }
+      else if (t.is_blocked && t.status === 'open') { meta = `막힘 · ${t.last_blocked_reason}`; hot = true; }
+      else if (t.planned_start) meta = `${seoul(t.planned_start).time} · ${fmtMin(t.estimated_minutes)}`;
+      else if (t.due_time) meta = `${t.due_time}까지`;
+      else meta = `예상 ${fmtMin(t.estimated_minutes)}`;
+      return h('div', { class: 'today-task' }, checkBtn(t),
+        h('div', { style: { flex: 1, minWidth: 0 } },
+          h('div', { class: `one${t.status === 'done' ? ' done-text' : ''}`, style: { fontSize: '13px', fontWeight: 500 } }, t.title),
+          h('div', { class: `meta one${hot ? ' hot' : ''}` }, meta)),
+        h('span', { class: 'dot', style: { background: t.space_color || 'var(--mute)' }, title: t.space_name || '' }));
+    }) : h('div', { class: 'empty', style: { marginTop: '8px' } }, '이 날 마감이거나 타임라인에 올린 할 일이 없어요. "+ 할 일"로 추가해 보세요.'));
+
+  const hint = data.hint ? h('div', { class: 'hint-card' }, h('div', { class: 'lbl' }, '지난주의 나에게서'), h('p', null, data.hint.text)) : null;
+  return h('div', { class: 'row' }, left, h('aside', { class: 'today-right scr' }, timer, list, hint));
+}
+
+// ---------- 계획 · 할 일 ----------
+function revisionWhat(rev, prev) {
+  const s = rev.snapshot;
+  if (!prev) return [`${s.title}`, `${md(s.start_date)} – ${md(s.end_date)} · 우선순위 ${PRI[s.priority]} · ${fmtMin(s.estimated_minutes)}`, `성공 기준: ${s.success_criteria}`];
+  const p = prev.snapshot; const out = [];
+  const L = { title: '제목', start_date: '시작', end_date: '끝', priority: '우선순위', success_criteria: '성공 기준', estimated_minutes: '예상 시간' };
+  for (const k of rev.changed_fields) {
+    const f = (v) => (k === 'estimated_minutes' ? fmtMin(v) : k === 'priority' ? PRI[v] : k.endsWith('_date') ? md(v) : v);
+    out.push(`${L[k] || k} ${f(p[k])} → ${f(s[k])}`);
+  }
+  return out;
+}
+
+async function viewPlan() {
+  const plans = await api('GET', '/plans');
+  if (!plans.length) {
+    return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '560px' } },
+      h('h1', { class: 'h-big' }, '계획 · 할 일'),
+      h('div', { class: 'empty' }, '아직 세운 계획이 없어요. 운동·공부·업무처럼 지금 실제로 하고 있는 일 하나를 골라 계획으로 남겨 보세요.'),
+      h('div', null, h('button', { type: 'button', class: 'btn-dark', onClick: () => planForm() }, '첫 계획 세우기')));
+  }
+  if (!plans.some((p) => p.id === state.planId)) state.planId = plans[0].id;
+  const plan = await api('GET', `/plans/${state.planId}`);
+  const space = state.spaces.find((s) => s.id === plan.space_id);
+  const pct = plan.estimated_minutes ? Math.min(100, Math.round((plan.actual_minutes / plan.estimated_minutes) * 100)) : 0;
+
+  const chips = h('div', { class: 'chips' },
+    plans.map((p) => h('button', { type: 'button', class: 'pill', 'aria-pressed': p.id === state.planId ? 'true' : 'false',
+      onClick: () => { state.planId = p.id; state.open.clear(); render(); } }, p.title)),
+    h('button', { type: 'button', class: 'pill', onClick: () => planForm() }, '+ 새 계획'));
+
+  const listBox = h('div', { class: 'task-list', id: 'task-list' });
+  const sortLabel = h('div', { class: 'small mute', id: 'sort-label' });
+  const search = h('input', { type: 'search', placeholder: '할 일·태그 검색', 'aria-label': '할 일 검색', value: state.q });
+  let deb;
+  search.addEventListener('input', () => { clearTimeout(deb); deb = setTimeout(() => { state.q = search.value; loadTasks(listBox, sortLabel).catch(fail); }, 250); });
+  const FILTERS = [['all', '전체'], ['open', '진행 중'], ['done', '완료'], ['late', '지연']];
+  const filterBtns = FILTERS.map(([id, label]) => h('button', { type: 'button', class: 'pill', 'aria-pressed': state.filter === id ? 'true' : 'false',
+    onClick: (e) => { state.filter = id; for (const b of e.target.parentNode.querySelectorAll('.pill')) b.setAttribute('aria-pressed', b === e.target ? 'true' : 'false'); loadTasks(listBox, sortLabel).catch(fail); } }, label));
+
+  const revs = plan.revisions;
+  const aside = h('aside', { class: 'card plan-aside' },
+    h('div', { style: { fontWeight: 700 } }, '이 계획이 걸어온 길'),
+    h('div', { class: 'small mute', style: { margin: '4px 0 14px' } }, '고쳐도 처음 세운 계획은 그대로 남아요'),
+    revs.map((r, i) => {
+      const prev = revs[i + 1];
+      const label = r.revision_no === 1 ? '처음 세운 계획' : i === 0 ? '지금' : `${r.revision_no}번째`;
+      return h('div', { class: `rev${i === 0 ? ' now' : ''}` }, h('div', { class: 'd' }),
+        h('div', { class: 'body' }, h('b', null, label), ' ', h('span', { class: 'mute' }, md(seoul(r.created_at).date), ' ', seoul(r.created_at).time),
+          r.improvement_text ? h('div', { class: 'small mute' }, `돌아보기에서: ${r.improvement_text}`) : null,
+          h('div', { class: 'what' }, revisionWhat(r, prev).map((line) => h('div', null, line)))));
+    }));
+
+  const node = h('div', { class: 'plan-wrap' },
+    h('section', { class: 'plan-main' },
+      chips,
+      h('div', { class: 'plan-title-row' },
+        h('div', null,
+          h('h1', { class: 'h-big' }, plan.title),
+          h('div', { class: 'mute', style: { marginTop: '6px' } }, `${md(plan.start_date)} – ${md(plan.end_date)} · 우선순위 ${PRI[plan.priority]}`, space ? ` · ${space.name}` : '')),
+        h('button', { type: 'button', class: 'btn-line', onClick: () => planForm(plan) }, '계획 고치기')),
+      h('div', { class: 'kv-grid' },
+        h('div', { class: 'kv' }, h('div', { class: 'k' }, '이렇게 되면 성공'), h('div', { class: 'v' }, plan.success_criteria)),
+        h('div', { class: 'kv' }, h('div', { class: 'k' }, '예상 시간 / 실제'),
+          h('div', { class: 'v' }, `${fmtMin(plan.estimated_minutes)} / ${fmtMin(plan.actual_minutes)}`),
+          h('div', { class: 'bar', style: { marginTop: '8px' }, role: 'img', 'aria-label': `예상 대비 실제 ${pct}%` }, h('div', { style: { width: pct + '%' } })))),
+      h('div', { class: 'toolbar' },
+        h('label', { class: 'search' }, icon('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5', 14, 2), search),
+        filterBtns,
+        h('button', { type: 'button', class: 'btn-dark', style: { minHeight: '40px' }, onClick: () => taskForm(null, plan.id) }, '+ 할 일')),
+      sortLabel,
+      listBox),
+    aside);
+  await loadTasks(listBox, sortLabel);
+  return node;
+}
+
+async function loadTasks(listBox, sortLabel) {
+  const qs = new URLSearchParams({ filter: state.filter, q: state.q });
+  const r = await api('GET', `/plans/${state.planId}/tasks?${qs}`);
+  sortLabel.textContent = `정렬: ${r.sort}`;
+  if (!r.tasks.length) {
+    listBox.replaceChildren(h('div', { class: 'empty' }, state.q || state.filter !== 'all' ? '조건에 맞는 할 일이 없어요.' : '이 계획에 속한 할 일을 추가해 보세요.'));
+    return;
+  }
+  listBox.replaceChildren(...r.tasks.map((t) => taskItem(t)));
+  if (state.flashTaskId) flashTask();
+}
+
+function taskItem(t) {
+  const isOpen = state.open.has(t.id);
+  const more = h('div', { class: 'task-more', hidden: !isOpen });
+  const item = h('div', { class: 'task-item', 'data-task-id': t.id },
+    h('div', { class: 'task-row' },
+      checkBtn(t),
+      h('div', { class: 'title' },
+        h('div', { class: `one${t.status === 'done' ? ' done-text' : ''}` }, t.title),
+        h('div', { class: 'tags one' },
+          t.tags.map((g) => `#${g}`).join(' '),
+          `${t.tags.length ? ' · ' : ''}예상 ${fmtMin(t.estimated_minutes)}`,
+          t.actual_minutes ? ` · 실제 ${fmtMin(t.actual_minutes)}` : '',
+          t.is_blocked ? ' · 막힘 있었음' : '')),
+      h('span', { class: `due${t.is_late ? ' hot' : ''}` }, t.due_date ? `${mdShort(t.due_date)}${t.due_time ? ' ' + t.due_time : ''}${t.is_late ? ' · 지났어요' : ''}` : '마감 없음'),
+      h('span', { class: 'chip' }, PRI[t.priority]),
+      h('button', { type: 'button', class: 'btn-text', 'aria-expanded': isOpen ? 'true' : 'false', 'aria-label': `'${t.title}' 자세히`, onClick: async (e) => {
+        const btn = e.currentTarget;
+        if (state.open.has(t.id)) { state.open.delete(t.id); more.hidden = true; btn.setAttribute('aria-expanded', 'false'); return; }
+        state.open.add(t.id); btn.setAttribute('aria-expanded', 'true');
+        await fillMore(more, t).catch(fail); more.hidden = false;
+      } }, '⋯')),
+    more);
+  if (isOpen) fillMore(more, t).catch(fail);
+  return item;
+}
+
+async function fillMore(more, t) {
+  const logs = await api('GET', `/tasks/${t.id}/logs`);
+  more.replaceChildren(
+    h('div', { class: 'small', style: { fontWeight: 600 } }, `오늘 한 것 ${logs.length}건`),
+    logs.length ? logs.map((l) => h('div', { class: 'log-line', 'data-log-id': l.id },
+      h('b', { class: 'num' }, `${md(seoul(l.started_at).date)} ${seoul(l.started_at).time} – ${l.ended_at ? seoul(l.ended_at).time : '하는 중'}`),
+      h('span', null, l.actual_minutes !== null ? fmtMin(l.actual_minutes) : ''),
+      l.blocked_reason ? h('span', { class: 'hot' }, `막힘 · ${l.blocked_reason}`) : null)) : h('div', { class: 'small mute' }, '아직 실행 기록이 없어요.'),
+    h('div', { class: 'acts' },
+      h('button', { type: 'button', class: 'btn-line', onClick: () => logForm(t.id) }, '한 것 적기'),
+      t.status === 'open' ? h('button', { type: 'button', class: 'btn-line', onClick: async () => {
+        try { await api('POST', `/tasks/${t.id}/logs`, { mode: 'start' }); toast('시작했어요 · 오늘 화면에서 볼 수 있어요'); go('today', { dayDate: state.today }); } catch (e) { fail(e); }
+      } }, '지금 시작') : null,
+      h('button', { type: 'button', class: 'btn-line', onClick: () => taskForm(t) }, '고치기'),
+      h('button', { type: 'button', class: 'btn-text danger', onClick: async () => {
+        if (!confirm(`'${t.title}'을(를) 지울까요? 돌아보기 집계에서도 빠져요.`)) return;
+        try { await api('DELETE', `/tasks/${t.id}`); toast('지웠어요'); await refreshSpaces(); render(); } catch (e) { fail(e); }
+      } }, '지우기')));
+}
+
+function flashTask() {
+  const el = document.querySelector(`[data-task-id="${CSS.escape(state.flashTaskId)}"]`);
+  if (!el) return;
+  state.flashTaskId = null;
+  el.classList.add('flash');
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  setTimeout(() => el.classList.remove('flash'), 2400);
+}
+
+// ---------- 돌아보기 ----------
+const STAT_DEFS = [
+  ['plan_count', '할 일', (v) => `${v}개`],
+  ['done_count', '완료', (v) => `${v}개`],
+  ['delayed_count', '지연', (v) => `${v}개`],
+  ['blocked_count', '막힘', (v) => `${v}개`],
+  ['estimated_minutes', '예상', (v) => fmtShort(v)],
+  ['actual_minutes', '실제', (v) => fmtShort(v)],
+  ['diff_minutes', '차이', (v) => fmtShort(v, true)],
+];
+// 숫자 카드용 짧은 표시 (저장 단위는 분, 화면에서만 시간으로)
+function fmtShort(m, signed = false) {
+  const sign = m < 0 ? '−' : signed && m > 0 ? '+' : '';
+  const a = Math.abs(m);
+  if (a < 60) return `${sign}${a}분`;
+  return `${sign}${(Math.round((a / 60) * 10) / 10).toString()}시간`;
+}
+
+async function viewDiary() {
+  if (!state.retroStart) state.retroStart = mondayOf(state.today);
+  const start = state.retroStart; const end = addDays(start, 6);
+  const qs = new URLSearchParams({ start, end });
+  if (state.retroPlanId) qs.set('plan_id', state.retroPlanId);
+  const [r, plans] = await Promise.all([api('GET', `/retro?${qs}`), api('GET', '/plans')]);
+  state.retroPlanId = r.plan_id;
+
+  const head = h('div', { style: { display: 'flex', gap: '12px', alignItems: 'flex-end', flexWrap: 'wrap' } },
+    h('div', { style: { flex: 1, minWidth: '220px' } },
+      h('div', { class: 'mute', style: { fontSize: '13px' } }, `${md(start)} – ${dParts(end).d}일`),
+      h('h1', { class: 'h-big', style: { marginTop: '4px' } }, start <= state.today && state.today <= end ? '이번 주는 어땠나요' : '그 주는 어땠나요')),
+    h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' } },
+      plans.length ? h('select', { class: 'pill', 'aria-label': '돌아볼 계획', onChange: (e) => { state.retroPlanId = e.target.value; render(); } },
+        plans.map((p) => h('option', { value: p.id, selected: p.id === r.plan_id }, p.title))) : null,
+      h('button', { type: 'button', class: 'pill', 'aria-label': '지난주', onClick: () => { state.retroStart = addDays(start, -7); render(); } }, '‹'),
+      h('button', { type: 'button', class: 'pill', onClick: () => { state.retroStart = mondayOf(state.today); render(); } }, '이번 주'),
+      h('button', { type: 'button', class: 'pill', 'aria-label': '다음 주', onClick: () => { state.retroStart = addDays(start, 7); render(); } }, '›')));
+
+  if (!r.stats) {
+    return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '18px' } }, head,
+      h('div', { class: 'empty' }, '돌아볼 계획이 아직 없어요. 계획을 세우고 할 일과 실행 기록을 남기면 여기서 숫자로 모아 볼 수 있어요.'));
+  }
+
+  // 숫자 카드 → 누르면 근거 기록 (T06-C83)
+  if (!STAT_DEFS.some(([k]) => k === state.statKey)) state.statKey = 'plan_count';
+  const evBox = h('div', { class: 'evidence', id: 'evidence' });
+  const statBtns = STAT_DEFS.map(([k, label, f]) => h('button', {
+    type: 'button', class: 'stat', 'aria-pressed': state.statKey === k ? 'true' : 'false', 'aria-controls': 'evidence',
+    onClick: (e) => {
+      state.statKey = k;
+      for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false');
+      fillEvidence(evBox, r);
+    },
+  }, h('div', { class: 'l' }, label), h('div', { class: 'v' }, f(r.stats[k].value))));
+  fillEvidence(evBox, r);
+
+  // 하루의 기분 꺾은선
+  const moodBy = Object.fromEntries(r.moods.map((m) => [m.mood_date, m.mood]));
+  const days = r.days;
+  const n = Math.max(1, days.length - 1);
+  const pts = days.map((d, i) => (moodBy[d] ? { x: (i / n) * 100, y: ((3 - moodBy[d]) / 2) * 100, d } : null)).filter(Boolean);
+  const plot = h('div', { class: 'mood-plot', role: 'img', 'aria-label': days.map((d) => `${WD[dParts(d).wd]} ${moodBy[d] ? ['', '무거움', '보통', '가벼움'][moodBy[d]] : '기록 없음'}`).join(', ') });
+  if (pts.length > 1) {
+    const svg = document.createElementNS(SVGNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('width', '100%'); svg.setAttribute('height', '140'); svg.setAttribute('aria-hidden', 'true');
+    const pl = document.createElementNS(SVGNS, 'polyline');
+    pl.setAttribute('points', pts.map((p) => `${p.x},${p.y}`).join(' '));
+    pl.setAttribute('fill', 'none'); pl.setAttribute('stroke', 'var(--dark)'); pl.setAttribute('stroke-width', '2.5');
+    pl.setAttribute('vector-effect', 'non-scaling-stroke'); pl.setAttribute('stroke-linejoin', 'round');
+    svg.appendChild(pl); plot.appendChild(svg);
+  }
+  for (const p of pts) plot.appendChild(h('span', { class: 'mood-dot', style: { left: p.x + '%', top: p.y + '%' } }));
+  const moodFig = h('figure', { class: 'card' },
+    h('figcaption', null, h('b', null, '하루의 기분'), h('div', { class: 'sub' }, pts.length ? '일기에 고른 기분을 이어 봤어요' : '아래 일기에서 오늘 기분을 골라 보세요')),
+    h('div', { class: 'mood-chart' }, h('div', { class: 'mood-axis' }, h('span', null, '가벼움'), h('span', null, '보통'), h('span', null, '무거움')), plot),
+    h('div', { class: 'day-labels', style: { paddingLeft: '52px' } }, days.map((d) => h('span', null, WD[dParts(d).wd]))));
+
+  // 예상 vs 실제 막대
+  const maxM = Math.max(60, ...r.bars.map((b) => Math.max(b.estimated, b.actual)));
+  const barFig = h('figure', { class: 'card' },
+    h('figcaption', { style: { display: 'flex', gap: '10px', alignItems: 'flex-start', flexWrap: 'wrap' } },
+      h('div', { style: { flex: 1 } }, h('b', null, '예상한 시간 vs 실제 시간'), h('div', { class: 'sub' }, '막대가 더 길면 예상보다 오래 걸린 날')),
+      h('span', { class: 'legend' }, h('span', null, h('i', { style: { background: 'var(--acc)' } }), '예상'), h('span', null, h('i', { style: { background: 'var(--dark)' } }), '실제'))),
+    h('div', { class: 'bars', role: 'img', 'aria-label': r.bars.map((b) => `${WD[dParts(b.date).wd]} 예상 ${fmtMin(b.estimated)} 실제 ${fmtMin(b.actual)}`).join(', ') },
+      r.bars.map((b) => h('div', null,
+        h('div', { class: 'e', style: { height: (b.estimated / maxM) * 100 + '%' }, title: `예상 ${fmtMin(b.estimated)}` }),
+        h('div', { class: 'a', style: { height: (b.actual / maxM) * 100 + '%' }, title: `실제 ${fmtMin(b.actual)}` })))),
+    h('div', { class: 'bar-labels' }, r.bars.map((b) => h('span', null, WD[dParts(b.date).wd]))));
+
+  // 이번 주 일기
+  const moodDay = start <= state.today && state.today <= end ? state.today : end;
+  const curMood = moodBy[moodDay];
+  const wentWell = h('textarea', { id: 'went-well', maxlength: 5000, placeholder: '이번 주에 잘 된 것' }); wentWell.value = r.retro ? r.retro.went_well : '';
+  const toImprove = h('textarea', { id: 'to-improve', maxlength: 5000, placeholder: '아쉬웠던 것, 예상과 달랐던 것' }); toImprove.value = r.retro ? r.retro.to_improve : '';
+  const saveRetro = async () => api('PUT', '/retro', { period_start: start, period_end: end, plan_id: r.plan_id, went_well: wentWell.value, to_improve: toImprove.value });
+  const diary = h('article', { class: 'card diary' },
+    h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+      h('b', null, '이번 주 일기'),
+      h('span', { class: 'small mute', style: { marginLeft: 'auto' } }, moodDay === state.today ? '오늘 기분' : `${mdShort(moodDay)} 기분`),
+      [[3, '가벼움'], [2, '보통'], [1, '무거움']].map(([v, label]) => h('button', { type: 'button', class: 'pill', style: { minHeight: '32px', fontSize: '12px' }, 'aria-pressed': curMood === v ? 'true' : 'false',
+        onClick: async () => { try { await api('PUT', `/moods/${moodDay}`, { mood: v }); render(); } catch (e) { fail(e); } } }, label))),
+    h('div', { class: 'field' }, h('label', { for: 'went-well' }, '잘 된 것'), wentWell),
+    h('div', { class: 'field' }, h('label', { for: 'to-improve' }, '아쉬운 것'), toImprove),
+    h('div', null, h('button', { type: 'button', class: 'btn-dark', onClick: async () => { try { await saveRetro(); toast('일기를 저장했어요'); } catch (e) { fail(e); } } }, '일기 저장')));
+
+  // 다음 주엔 이렇게 → 다음 주 계획에 넣기 (T06-C33)
+  const nextStart = addDays(end, 1);
+  const nextPlans = plans.filter((p) => p.end_date >= nextStart);
+  const planChoices = nextPlans.length ? nextPlans : plans;
+  const impInput = h('input', { type: 'text', maxlength: 200, placeholder: '다음 주엔 이렇게 해 볼래요', 'aria-label': '다음 주엔 이렇게' });
+  const next = h('div', { class: 'next-card' },
+    h('div', { class: 'lbl' }, '다음 주엔 이렇게'),
+    r.improvements.map((imp) => {
+      const sel = h('select', { 'aria-label': '넣을 계획' }, planChoices.map((p) => h('option', { value: p.id, selected: p.id === r.plan_id }, p.title)));
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+        h('div', { class: 'big' }, imp.text),
+        imp.applied_task_id
+          ? h('div', { class: 'applied' }, `'${imp.applied_plan_title || '계획'}'에 할 일로 들어갔어요 · ${md(seoul(imp.applied_at).date)}`)
+          : [sel, h('button', { type: 'button', class: 'btn-acc', onClick: async () => {
+            try {
+              await api('POST', `/improvements/${imp.id}/apply`, { plan_id: sel.value, due_date: addDays(nextStart, 6) });
+              toast('다음 주 계획에 할 일로 넣었어요'); render();
+            } catch (e) { fail(e); }
+          } }, '다음 주 계획에 넣기')]);
+    }),
+    h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', marginTop: r.improvements.length ? '8px' : 0 } },
+      impInput,
+      h('button', { type: 'button', class: 'btn-on-dark', onClick: async () => {
+        try {
+          if (!impInput.value.trim()) throw new Error('한 줄 적어 주세요.');
+          const saved = await saveRetro();
+          await api('POST', `/retro/${saved.id}/improvements`, { text: impInput.value });
+          toast('남겼어요'); render();
+        } catch (e) { fail(e); }
+      } }, '한 줄 남기기')));
+
+  return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '18px' } },
+    head,
+    h('div', { class: 'stat-grid' }, statBtns),
+    evBox,
+    h('div', { class: 'charts' }, moodFig, barFig),
+    h('div', { class: 'diary-row' }, diary, next));
+}
+
+function fillEvidence(box, r) {
+  const def = STAT_DEFS.find(([k]) => k === state.statKey);
+  const stat = r.stats[state.statKey];
+  const goTask = (taskId) => () => go('plan', { planId: r.plan_id, filter: 'all', q: '', flashTaskId: taskId, open: new Set([taskId]) });
+  const items = stat.evidence.map((e) => {
+    if (e.kind === 'formula') {
+      return h('div', { class: 'ev-item' }, h('span', null, `실제 ${fmtMin(e.actual)} − 예상 ${fmtMin(e.estimated)}`), h('span', null, (e.actual - e.estimated > 0 ? '+' : '') + fmtMin(e.actual - e.estimated)));
+    }
+    let meta = '';
+    if (state.statKey === 'plan_count' || state.statKey === 'done_count') meta = e.status === 'done' ? '완료' : '진행 중';
+    else if (state.statKey === 'delayed_count') meta = `${mdShort(e.due_date)} 마감 · 아직 안 끝남`;
+    else if (state.statKey === 'blocked_count') meta = e.reasons.map((x) => x.reason).join(' / ');
+    else if (state.statKey === 'estimated_minutes') meta = fmtMin(e.minutes);
+    else if (state.statKey === 'actual_minutes') meta = `${mdShort(seoul(e.started_at).date)} ${seoul(e.started_at).time} · ${fmtMin(e.minutes)}`;
+    return h('button', { type: 'button', class: 'ev-item', onClick: goTask(e.task_id), title: '이 할 일로 이동' },
+      h('span', { class: 'one' }, e.title), h('span', { class: 'one', style: { maxWidth: '55%' } }, meta));
+  });
+  box.replaceChildren(
+    h('h2', null, `'${def[1]}' 숫자는 이 기록들에서 나왔어요`),
+    ...(items.length ? items : [h('div', { class: 'small mute', style: { marginTop: '6px' } }, '해당하는 기록이 없어서 0이에요.')]));
+}
+
+// ---------- 설정 ----------
+const THEMES = {
+  oasis: ['Muted Oasis', ['#819B85', '#EAE5D3', '#F4F1E6', '#C3C0AA', '#52796C']],
+  lav: ['Lavender Mood', ['#A49AB4', '#EEEAF0', '#F8F6F1', '#B9C4D2', '#6E6390']],
+  ink: ['Oat & Ink', ['#5A554F', '#E4E0D5', '#EFECE4', '#D42A19', '#111111']],
+  fog: ['Fog Blue', ['#7F95A8', '#E4E9EE', '#F2F4F6', '#C9D3DC', '#34516E']],
+  rose: ['Rose White', ['#F1E4E0', '#FBF6F4', '#FFFFFF', '#E9CFC7', '#9A5248']],
+  night: ['Night', ['#0E0F0E', '#161716', '#1B1C1B', '#A3A39E', '#C9D7A3']],
+};
+const FONTS = {
+  noto: ['기본 고딕 · Noto Sans KR', "Inter, 'Noto Sans KR', sans-serif"],
+  plex: ['단정한 고딕 · IBM Plex Sans KR', "'IBM Plex Sans KR', sans-serif"],
+  gowun: ['둥근 손글씨 느낌 · 고운돋움', "'Gowun Dodum', sans-serif"],
+  myeongjo: ['일기장 명조 · 나눔명조', "'Nanum Myeongjo', serif"],
+};
+const SIZES = { s: ['작게', '13px'], m: ['보통', '14px'], l: ['크게', '16px'] };
+
+async function saveSetting(patch) {
+  try { state.settings = await api('PUT', '/settings', patch); applySettings(); render(); } catch (e) { fail(e); }
+}
+function viewSettings() {
+  const s = state.settings;
+  const title = h('input', { id: 'diary-title', type: 'text', maxlength: 20, value: s.diary_title });
+  title.addEventListener('change', () => saveSetting({ diary_title: title.value }));
+  return h('div', { class: 'settings' },
+    h('h1', { class: 'h-big', style: { fontSize: '30px' } }, '설정'),
+    h('section', null, h('label', { for: 'diary-title', style: { fontWeight: 700 } }, '다이어리 이름'), title, h('div', { class: 'small mute' }, '왼쪽 위에 보여요 · 20자까지')),
+    h('section', null,
+      h('div', null, h('b', null, '테마'), h('div', { class: 'mute', style: { fontSize: '13px', marginTop: '4px' } }, '고르면 배경부터 버튼까지 전체 색이 바뀌어요')),
+      h('div', { class: 'theme-grid' }, Object.entries(THEMES).map(([k, [name, sw]]) => h('button', { type: 'button', class: 'theme-btn', 'aria-pressed': s.theme === k ? 'true' : 'false', onClick: () => saveSetting({ theme: k }) },
+        h('div', { class: 'theme-sw' }, sw.map((c) => h('div', { style: { background: c } }))),
+        h('div', { class: 'nm' }, h('b', null, name), h('span', { class: 'small mute' }, s.theme === k ? '사용 중' : '')))))),
+    h('section', null, h('b', null, '글씨체'),
+      h('div', { class: 'font-grid' }, Object.entries(FONTS).map(([k, [name, css]]) => h('button', { type: 'button', class: 'font-btn', 'aria-pressed': s.font === k ? 'true' : 'false', onClick: () => saveSetting({ font: k }) },
+        h('div', { class: 'sample', style: { fontFamily: css } }, '가나다 Aa 16'), h('div', { class: 'small mute', style: { marginTop: '6px' } }, name))))),
+    h('section', null, h('b', null, '글자 크기'),
+      h('div', { class: 'seg' }, Object.entries(SIZES).map(([k, [label, px]]) => h('button', { type: 'button', 'aria-pressed': s.font_size === k ? 'true' : 'false', style: { fontSize: px }, onClick: () => saveSetting({ font_size: k }) }, label)))),
+    h('section', { class: 'rows-card' },
+      h('div', null, h('span', null, '한 주의 시작'), h('b', null, '월요일')),
+      h('div', null, h('span', null, '시간대'), h('b', null, '서울 (UTC+9)')),
+      h('div', null, h('span', null, '내 데이터 전체를 파일 하나로 받기'), h('a', { class: 'btn-dark', href: '/api/export', style: { display: 'inline-flex', alignItems: 'center', textDecoration: 'none', minHeight: '40px' } }, '내보내기 (.json)'))));
+}
+
+// ---------- 시작 ----------
+async function boot() {
+  $('btn-new').addEventListener('click', newRecordMenu);
+  $('btn-settings').addEventListener('click', () => go('settings'));
+  try {
+    const b = await api('GET', '/bootstrap');
+    state.settings = b.settings; state.spaces = b.spaces; state.today = b.today;
+    applySettings();
+    await render();
+  } catch (err) {
+    $('view').replaceChildren(h('div', { class: 'empty' }, '서버에 연결하지 못했어요. 잠시 뒤 새로고침해 주세요. (', err.message, ')'));
+  }
+}
+boot();

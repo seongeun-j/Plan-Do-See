@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko" data-theme="oasis" data-font="noto" data-size="m">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan-Do-See 다이어리</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;800&family=Gowun+Dodum&family=Nanum+Myeongjo:wght@400;700;800&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div class="bdroot">
+  <div class="win">
+    <aside class="side" aria-label="메뉴">
+      <div class="side-head">
+        <div class="side-title one" id="side-title">나의 Plan-Do-See</div>
+        <div class="side-date" id="side-date"></div>
+      </div>
+      <button type="button" class="btn-new" id="btn-new">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>새 기록
+      </button>
+      <nav id="nav" aria-label="화면"></nav>
+      <div class="side-label">스페이스</div>
+      <div id="spaces"></div>
+      <div class="side-foot">
+        <button type="button" class="btn-ghost" id="btn-settings">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>설정
+        </button>
+        <a class="btn-ghost" href="/api/export" aria-label="전체 데이터 내보내기" title="전체 데이터 내보내기 (.json)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
+        </a>
+      </div>
+    </aside>
+    <main class="mainp" id="main">
+      <div class="fill" id="fill">
+        <div class="notice" role="note">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0"/></svg>
+          <span>지금은 로그인이 없어 링크를 아는 사람은 누구나 볼 수 있습니다. 남이 봐도 괜찮은 내용만 넣으세요.</span>
+        </div>
+        <div id="view" class="fill-view"><p class="mute">불러오는 중…</p></div>
+      </div>
+    </main>
+  </div>
+</div>
+<dialog id="dlg"></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

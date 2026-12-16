@@ -1,0 +1,589 @@
+'use strict';
+const express = require('express');
+const { pool, tx } = require('./db');
+
+const router = express.Router();
+
+// ---------- 입력 검사 ----------
+class BadRequest extends Error {
+  constructor(msg, status = 400) { super(msg); this.status = status; }
+}
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PRIORITIES = ['high', 'medium', 'low'];
+
+function text(v, name, max, { required = true } = {}) {
+  if (v === undefined || v === null) v = '';
+  if (typeof v !== 'string') throw new BadRequest(`${name}은(는) 글자여야 해요.`);
+  v = v.trim();
+  if (required && !v) throw new BadRequest(`${name}을(를) 적어 주세요.`);
+  if (max && [...v].length > max) throw new BadRequest(`${name}은(는) ${max}자까지 쓸 수 있어요.`);
+  return v;
+}
+function date(v, name, { required = true } = {}) {
+  if (!required && (v === undefined || v === null || v === '')) return null;
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new BadRequest(`${name} 날짜 형식이 맞지 않아요.`);
+  const d = new Date(v + 'T00:00:00Z');
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) throw new BadRequest(`${name} 날짜가 올바르지 않아요.`);
+  return v;
+}
+function time(v, name) {
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(v)) throw new BadRequest(`${name} 시각 형식이 맞지 않아요.`);
+  return v;
+}
+function instant(v, name, { required = true } = {}) {
+  if (!required && (v === undefined || v === null || v === '')) return null;
+  // 시간대가 붙은 ISO 문자열만 받는다 (예: 2026-12-17T09:00:00+09:00). 저장은 UTC.
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(v)) {
+    throw new BadRequest(`${name} 시각 형식이 맞지 않아요.`);
+  }
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) throw new BadRequest(`${name} 시각이 올바르지 않아요.`);
+  return d.toISOString();
+}
+function minutes(v, name) {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+  if (!Number.isInteger(n) || n < 0 || n > 100000) throw new BadRequest(`${name}은(는) 0 이상의 정수(분)여야 해요.`);
+  return n;
+}
+function oneOf(v, name, list) {
+  if (!list.includes(v)) throw new BadRequest(`${name} 값이 올바르지 않아요.`);
+  return v;
+}
+function uuid(v, name, { required = true } = {}) {
+  if (!required && (v === undefined || v === null || v === '')) return null;
+  if (typeof v !== 'string' || !UUID_RE.test(v)) throw new BadRequest(`${name} ID가 올바르지 않아요.`);
+  return v.toLowerCase();
+}
+function tags(v) {
+  if (v === undefined || v === null || v === '') return [];
+  const list = Array.isArray(v) ? v : String(v).split(/[,\s]+/);
+  const out = [];
+  for (const raw of list) {
+    if (typeof raw !== 'string') throw new BadRequest('태그는 글자여야 해요.');
+    const t = raw.trim().replace(/^#+/, '');
+    if (!t) continue;
+    if ([...t].length > 30) throw new BadRequest('태그는 30자까지 쓸 수 있어요.');
+    if (!out.includes(t)) out.push(t);
+  }
+  if (out.length > 10) throw new BadRequest('태그는 10개까지 붙일 수 있어요.');
+  return out;
+}
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+const SEOUL_TODAY = `(now() AT TIME ZONE 'Asia/Seoul')::date`;
+const PRI_ORDER = `CASE t.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END`;
+// 스키마 sorting.tasks_default 그대로. 마지막 id가 tie-breaker (T06-C20)
+const TASK_ORDER = `t.due_date ASC NULLS LAST, ${PRI_ORDER}, t.created_at ASC, t.id ASC`;
+const TASK_SORT_LABEL = '마감일 빠른 순 · 같으면 우선순위 높은 순 · 그다음 먼저 만든 순';
+
+const TASK_COLS = `
+  t.id, t.plan_id, t.title, t.due_date, to_char(t.due_time, 'HH24:MI') AS due_time, t.priority, t.tags,
+  t.estimated_minutes, t.planned_start, t.status, t.source_improvement_id, t.created_at, t.updated_at,
+  (t.status = 'open' AND t.due_date IS NOT NULL AND t.due_date < ${SEOUL_TODAY}) AS is_late,
+  EXISTS (SELECT 1 FROM execution_logs l WHERE l.task_id = t.id AND l.blocked_reason IS NOT NULL) AS is_blocked,
+  (SELECT l.blocked_reason FROM execution_logs l WHERE l.task_id = t.id AND l.blocked_reason IS NOT NULL
+     ORDER BY l.started_at DESC LIMIT 1) AS last_blocked_reason,
+  COALESCE((SELECT sum(l.actual_minutes) FROM execution_logs l WHERE l.task_id = t.id), 0)::int AS actual_minutes,
+  (SELECT count(*) FROM execution_logs l WHERE l.task_id = t.id)::int AS log_count`;
+
+async function seoulToday(client = pool) {
+  const { rows } = await client.query(`SELECT ${SEOUL_TODAY}::text AS d`);
+  return rows[0].d;
+}
+
+// ---------- 설정 ----------
+router.get('/bootstrap', wrap(async (req, res) => {
+  const [settings, spaces, today] = await Promise.all([
+    pool.query('SELECT diary_title, theme, font, font_size FROM settings WHERE id = 1'),
+    pool.query(`SELECT s.id, s.name, s.color, s.sort_order,
+        (SELECT count(*) FROM tasks t JOIN plans p ON p.id = t.plan_id
+          WHERE p.space_id = s.id AND t.deleted_at IS NULL AND t.status = 'open')::int AS open_tasks
+      FROM spaces s ORDER BY s.sort_order, s.name`),
+    seoulToday(),
+  ]);
+  res.json({ settings: settings.rows[0], spaces: spaces.rows, today });
+}));
+
+router.put('/settings', wrap(async (req, res) => {
+  const b = req.body || {};
+  const sets = [];
+  const vals = [];
+  if (has(b, 'diary_title')) { vals.push(text(b.diary_title, '다이어리 이름', 20)); sets.push(`diary_title = $${vals.length}`); }
+  if (has(b, 'theme')) { vals.push(oneOf(b.theme, '테마', ['oasis', 'lav', 'ink', 'fog', 'rose', 'night'])); sets.push(`theme = $${vals.length}`); }
+  if (has(b, 'font')) { vals.push(oneOf(b.font, '글씨체', ['noto', 'plex', 'gowun', 'myeongjo'])); sets.push(`font = $${vals.length}`); }
+  if (has(b, 'font_size')) { vals.push(oneOf(b.font_size, '글자 크기', ['s', 'm', 'l'])); sets.push(`font_size = $${vals.length}`); }
+  if (!sets.length) throw new BadRequest('바꿀 설정이 없어요.');
+  const { rows } = await pool.query(
+    `UPDATE settings SET ${sets.join(', ')}, updated_at = now() WHERE id = 1
+     RETURNING diary_title, theme, font, font_size`, vals);
+  res.json(rows[0]);
+}));
+
+// ---------- 계획 (카드 1) ----------
+const PLAN_FIELDS = ['title', 'start_date', 'end_date', 'priority', 'success_criteria', 'estimated_minutes'];
+
+function readPlan(b, current) {
+  const merged = { ...(current || {}) };
+  if (!current || has(b, 'title')) merged.title = text(b.title, '계획 제목', 100);
+  if (!current || has(b, 'start_date')) merged.start_date = date(b.start_date, '시작');
+  if (!current || has(b, 'end_date')) merged.end_date = date(b.end_date, '끝');
+  if (!current || has(b, 'priority')) merged.priority = oneOf(b.priority, '우선순위', PRIORITIES);
+  if (!current || has(b, 'success_criteria')) merged.success_criteria = text(b.success_criteria, '성공 기준', 1000);
+  if (!current || has(b, 'estimated_minutes')) merged.estimated_minutes = minutes(b.estimated_minutes, '예상 시간');
+  if (!current || has(b, 'space_id')) merged.space_id = uuid(b.space_id, '스페이스', { required: false });
+  if (merged.end_date < merged.start_date) throw new BadRequest('끝나는 날은 시작하는 날보다 앞설 수 없어요.');
+  return merged;
+}
+const snapshotOf = (p) => Object.fromEntries(PLAN_FIELDS.map((k) => [k, p[k]]));
+
+const PLAN_COLS = `p.id, p.space_id, p.title, p.start_date, p.end_date, p.priority, p.success_criteria,
+  p.estimated_minutes, p.created_at, p.updated_at,
+  (SELECT count(*) FROM tasks t WHERE t.plan_id = p.id AND t.deleted_at IS NULL)::int AS task_count,
+  (SELECT count(*) FROM tasks t WHERE t.plan_id = p.id AND t.deleted_at IS NULL AND t.status = 'done')::int AS done_count,
+  COALESCE((SELECT sum(l.actual_minutes) FROM execution_logs l JOIN tasks t ON t.id = l.task_id
+     WHERE t.plan_id = p.id AND t.deleted_at IS NULL), 0)::int AS actual_minutes,
+  (SELECT max(r.revision_no) FROM plan_revisions r WHERE r.plan_id = p.id)::int AS revision_count`;
+
+router.get('/plans', wrap(async (req, res) => {
+  const { rows } = await pool.query(`SELECT ${PLAN_COLS} FROM plans p ORDER BY p.start_date DESC, p.created_at DESC, p.id`);
+  res.json(rows);
+}));
+
+router.get('/plans/:id', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '계획');
+  const plan = await pool.query(`SELECT ${PLAN_COLS} FROM plans p WHERE p.id = $1`, [id]);
+  if (!plan.rows.length) throw new BadRequest('계획을 찾을 수 없어요.', 404);
+  const revs = await pool.query(
+    `SELECT r.id, r.revision_no, r.snapshot, r.changed_fields, r.source_improvement_id, r.created_at, i.text AS improvement_text
+       FROM plan_revisions r LEFT JOIN improvements i ON i.id = r.source_improvement_id
+      WHERE r.plan_id = $1 ORDER BY r.revision_no DESC`, [id]);
+  res.json({ ...plan.rows[0], revisions: revs.rows });
+}));
+
+router.post('/plans', wrap(async (req, res) => {
+  const p = readPlan(req.body || {});
+  const out = await tx(async (c) => {
+    const { rows } = await c.query(
+      `INSERT INTO plans (space_id, title, start_date, end_date, priority, success_criteria, estimated_minutes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, title, start_date, end_date, priority, success_criteria, estimated_minutes`,
+      [p.space_id, p.title, p.start_date, p.end_date, p.priority, p.success_criteria, p.estimated_minutes]);
+    // 처음 세운 계획은 revision 1로 남긴다 (T06-C08)
+    await c.query(
+      `INSERT INTO plan_revisions (plan_id, revision_no, snapshot, changed_fields) VALUES ($1, 1, $2, '{}')`,
+      [rows[0].id, JSON.stringify(snapshotOf(rows[0]))]);
+    return rows[0];
+  });
+  res.status(201).json(out);
+}));
+
+async function revisePlan(c, id, body, sourceImprovementId = null) {
+  const cur = await c.query(
+    'SELECT id, space_id, title, start_date, end_date, priority, success_criteria, estimated_minutes FROM plans WHERE id = $1 FOR UPDATE', [id]);
+  if (!cur.rows.length) throw new BadRequest('계획을 찾을 수 없어요.', 404);
+  const before = cur.rows[0];
+  const after = readPlan(body, before);
+  const changed = PLAN_FIELDS.filter((k) => String(before[k]) !== String(after[k]));
+  const spaceChanged = before.space_id !== after.space_id;
+  if (!changed.length && !spaceChanged) return { plan: before, revision: null };
+  const { rows } = await c.query(
+    `UPDATE plans SET space_id=$2, title=$3, start_date=$4, end_date=$5, priority=$6, success_criteria=$7,
+       estimated_minutes=$8, updated_at=now() WHERE id=$1
+     RETURNING id, space_id, title, start_date, end_date, priority, success_criteria, estimated_minutes, updated_at`,
+    [id, after.space_id, after.title, after.start_date, after.end_date, after.priority, after.success_criteria, after.estimated_minutes]);
+  let revision = null;
+  if (changed.length) {
+    // 이전 이력은 건드리지 않고, 수정된 뒤의 값을 새 행으로 쌓는다.
+    const r = await c.query(
+      `INSERT INTO plan_revisions (plan_id, revision_no, snapshot, changed_fields, source_improvement_id)
+       SELECT $1, COALESCE(max(revision_no), 0) + 1, $2, $3, $4 FROM plan_revisions WHERE plan_id = $1
+       RETURNING id, revision_no, snapshot, changed_fields, created_at`,
+      [id, JSON.stringify(snapshotOf(rows[0])), changed, sourceImprovementId]);
+    revision = r.rows[0];
+  }
+  return { plan: rows[0], revision };
+}
+
+router.patch('/plans/:id', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '계획');
+  const out = await tx((c) => revisePlan(c, id, req.body || {}));
+  res.json(out);
+}));
+
+// ---------- 할 일 (카드 2) ----------
+router.get('/plans/:id/tasks', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '계획');
+  const filter = oneOf(req.query.filter || 'all', '필터', ['all', 'open', 'done', 'late']);
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+  const vals = [id];
+  const where = ['t.plan_id = $1', 't.deleted_at IS NULL'];
+  if (filter === 'open') where.push(`t.status = 'open'`);
+  if (filter === 'done') where.push(`t.status = 'done'`);
+  if (filter === 'late') where.push(`t.status = 'open' AND t.due_date < ${SEOUL_TODAY}`);
+  if (q) {
+    vals.push('%' + q.replace(/[\\%_]/g, (m) => '\\' + m) + '%');
+    const n = vals.length;
+    where.push(`(t.title ILIKE $${n} ESCAPE '\\' OR EXISTS (SELECT 1 FROM unnest(t.tags) tg WHERE tg ILIKE $${n} ESCAPE '\\'))`);
+  }
+  const { rows } = await pool.query(`SELECT ${TASK_COLS} FROM tasks t WHERE ${where.join(' AND ')} ORDER BY ${TASK_ORDER}`, vals);
+  res.json({ sort: TASK_SORT_LABEL, filter, q, tasks: rows });
+}));
+
+function readTask(b, partial) {
+  const out = {};
+  if (!partial || has(b, 'title')) out.title = text(b.title, '할 일', 200);
+  if (!partial || has(b, 'due_date')) out.due_date = date(b.due_date, '마감', { required: false });
+  if (!partial || has(b, 'due_time')) out.due_time = time(b.due_time, '마감');
+  if (!partial || has(b, 'priority')) out.priority = oneOf(b.priority || 'medium', '우선순위', PRIORITIES);
+  if (!partial || has(b, 'tags')) out.tags = tags(b.tags);
+  if (!partial || has(b, 'estimated_minutes')) out.estimated_minutes = minutes(b.estimated_minutes ?? 0, '예상 시간');
+  if (!partial || has(b, 'planned_start')) out.planned_start = instant(b.planned_start, '계획 시작', { required: false });
+  return out;
+}
+
+async function getTask(c, id) {
+  const { rows } = await c.query(`SELECT ${TASK_COLS} FROM tasks t WHERE t.id = $1 AND t.deleted_at IS NULL`, [id]);
+  if (!rows.length) throw new BadRequest('할 일을 찾을 수 없어요.', 404);
+  return rows[0];
+}
+
+router.post('/plans/:id/tasks', wrap(async (req, res) => {
+  const planId = uuid(req.params.id, '계획');
+  const t = readTask(req.body || {}, false);
+  const plan = await pool.query('SELECT 1 FROM plans WHERE id = $1', [planId]);
+  if (!plan.rows.length) throw new BadRequest('계획을 찾을 수 없어요.', 404);
+  const { rows } = await pool.query(
+    `INSERT INTO tasks (plan_id, title, due_date, due_time, priority, tags, estimated_minutes, planned_start)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+    [planId, t.title, t.due_date, t.due_time, t.priority, t.tags, t.estimated_minutes, t.planned_start]);
+  res.status(201).json(await getTask(pool, rows[0].id));
+}));
+
+router.patch('/tasks/:id', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '할 일');
+  const t = readTask(req.body || {}, true);
+  const keys = Object.keys(t);
+  if (!keys.length) throw new BadRequest('바꿀 내용이 없어요.');
+  const sets = keys.map((k, i) => `${k} = $${i + 2}`);
+  const { rowCount } = await pool.query(
+    `UPDATE tasks SET ${sets.join(', ')}, updated_at = now() WHERE id = $1 AND deleted_at IS NULL`,
+    [id, ...keys.map((k) => t[k])]);
+  if (!rowCount) throw new BadRequest('할 일을 찾을 수 없어요.', 404);
+  res.json(await getTask(pool, id));
+}));
+
+router.delete('/tasks/:id', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '할 일');
+  const { rowCount } = await pool.query(
+    'UPDATE tasks SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL', [id]);
+  if (!rowCount) throw new BadRequest('할 일을 찾을 수 없어요.', 404);
+  res.status(204).end();
+}));
+
+// 완료: Idempotency-Key + DB 유니크 제약으로 중복을 막는다 (T06-C21, C22)
+router.post('/tasks/:id/complete', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '할 일');
+  const key = req.get('Idempotency-Key');
+  if (!key || !UUID_RE.test(key)) throw new BadRequest('Idempotency-Key 헤더(uuid)가 필요해요.');
+  const out = await tx(async (c) => {
+    // 같은 할 일에 대한 동시 요청은 이 행 잠금에서 차례로 처리된다.
+    const task = await c.query('SELECT id FROM tasks WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [id]);
+    if (!task.rows.length) throw new BadRequest('할 일을 찾을 수 없어요.', 404);
+    const prev = await c.query('SELECT * FROM task_completions WHERE idempotency_key = $1', [key.toLowerCase()]);
+    if (prev.rows.length) {
+      if (prev.rows[0].task_id !== id) throw new BadRequest('다른 할 일에 쓴 Idempotency-Key예요.', 409);
+      return { completion: prev.rows[0], duplicate: true };
+    }
+    const ins = await c.query(
+      `INSERT INTO task_completions (task_id, idempotency_key) VALUES ($1, $2)
+       ON CONFLICT DO NOTHING RETURNING *`, [id, key.toLowerCase()]);
+    if (!ins.rows.length) {
+      // 이미 살아 있는 완료 기록이 있다 → 새로 만들지 않는다.
+      const live = await c.query('SELECT * FROM task_completions WHERE task_id = $1 AND undone_at IS NULL', [id]);
+      return { completion: live.rows[0] || null, duplicate: true };
+    }
+    await c.query(`UPDATE tasks SET status = 'done', updated_at = now() WHERE id = $1`, [id]);
+    return { completion: ins.rows[0], duplicate: false };
+  });
+  res.status(out.duplicate ? 200 : 201).json({ ...out, task: await getTask(pool, id) });
+}));
+
+// 완료 취소 (T06-C12): 완료 기록은 지우지 않고 undone_at을 채운다.
+router.post('/tasks/:id/undo', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '할 일');
+  await tx(async (c) => {
+    const task = await c.query('SELECT id FROM tasks WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [id]);
+    if (!task.rows.length) throw new BadRequest('할 일을 찾을 수 없어요.', 404);
+    await c.query('UPDATE task_completions SET undone_at = now() WHERE task_id = $1 AND undone_at IS NULL', [id]);
+    await c.query(`UPDATE tasks SET status = 'open', updated_at = now() WHERE id = $1`, [id]);
+  });
+  res.json({ task: await getTask(pool, id) });
+}));
+
+// ---------- 실행 기록 (카드 3) ----------
+const LOG_COLS = `l.id, l.task_id, l.started_at, l.ended_at, l.actual_minutes, l.blocked_reason, l.created_at`;
+const MINUTES_BETWEEN = (a, b) => `GREATEST(0, round(extract(epoch FROM (${b} - ${a})) / 60))::int`;
+
+router.get('/tasks/:id/logs', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '할 일');
+  const { rows } = await pool.query(`SELECT ${LOG_COLS} FROM execution_logs l WHERE l.task_id = $1 ORDER BY l.started_at DESC, l.id`, [id]);
+  res.json(rows);
+}));
+
+// 시작(타이머) 또는 지난 기록 직접 입력. 계획·할 일 값은 바꾸지 않는다 (T06-C27).
+router.post('/tasks/:id/logs', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '할 일');
+  const b = req.body || {};
+  await getTask(pool, id);
+  const blocked = has(b, 'blocked_reason') ? text(b.blocked_reason, '막힌 이유', 500, { required: false }) || null : null;
+  if (b.mode === 'start') {
+    const running = await pool.query('SELECT 1 FROM execution_logs WHERE ended_at IS NULL LIMIT 1');
+    if (running.rows.length) throw new BadRequest('이미 하는 중인 일이 있어요. 먼저 끝내기를 눌러 주세요.', 409);
+    const { rows } = await pool.query(
+      `INSERT INTO execution_logs (task_id, started_at) VALUES ($1, now()) RETURNING id`, [id]);
+    const out = await pool.query(`SELECT ${LOG_COLS} FROM execution_logs l WHERE l.id = $1`, [rows[0].id]);
+    return res.status(201).json(out.rows[0]);
+  }
+  const started = instant(b.started_at, '시작');
+  const ended = instant(b.ended_at, '끝');
+  if (ended < started) throw new BadRequest('끝난 시각은 시작 시각보다 앞설 수 없어요.');
+  const { rows } = await pool.query(
+    `INSERT INTO execution_logs (task_id, started_at, ended_at, actual_minutes, blocked_reason)
+     VALUES ($1, $2::timestamptz, $3::timestamptz, ${MINUTES_BETWEEN('$2::timestamptz', '$3::timestamptz')}, $4)
+     RETURNING ${LOG_COLS.replace(/l\./g, '')}`,
+    [id, started, ended, blocked]);
+  res.status(201).json(rows[0]);
+}));
+
+// 끝내기 / 막혔어요
+router.post('/logs/:id/end', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '실행 기록');
+  const b = req.body || {};
+  const blocked = text(b.blocked_reason, '막힌 이유', 500, { required: false }) || null;
+  const { rows } = await pool.query(
+    `UPDATE execution_logs SET ended_at = now(), actual_minutes = ${MINUTES_BETWEEN('started_at', 'now()')},
+       blocked_reason = COALESCE($2, blocked_reason)
+     WHERE id = $1 AND ended_at IS NULL RETURNING ${LOG_COLS.replace(/l\./g, '')}`, [id, blocked]);
+  if (!rows.length) throw new BadRequest('하는 중인 기록을 찾을 수 없어요.', 404);
+  res.json(rows[0]);
+}));
+
+// 막힘 사유만 나중에 덧붙이기
+router.patch('/logs/:id', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '실행 기록');
+  const blocked = text((req.body || {}).blocked_reason, '막힌 이유', 500, { required: false }) || null;
+  const { rows } = await pool.query(
+    `UPDATE execution_logs SET blocked_reason = $2 WHERE id = $1 RETURNING ${LOG_COLS.replace(/l\./g, '')}`, [id, blocked]);
+  if (!rows.length) throw new BadRequest('실행 기록을 찾을 수 없어요.', 404);
+  res.json(rows[0]);
+}));
+
+// ---------- 오늘 화면 ----------
+router.get('/today', wrap(async (req, res) => {
+  const today = req.query.date ? date(req.query.date, '날짜') : await seoulToday();
+  const tasks = await pool.query(
+    `SELECT ${TASK_COLS}, p.title AS plan_title, s.color AS space_color, s.name AS space_name
+       FROM tasks t JOIN plans p ON p.id = t.plan_id LEFT JOIN spaces s ON s.id = p.space_id
+      WHERE t.deleted_at IS NULL AND (
+        t.due_date = $1::date
+        OR (t.planned_start AT TIME ZONE 'Asia/Seoul')::date = $1::date
+        OR (t.status = 'open' AND t.due_date < $1::date)
+        OR EXISTS (SELECT 1 FROM execution_logs l WHERE l.task_id = t.id
+                    AND (l.started_at AT TIME ZONE 'Asia/Seoul')::date = $1::date))
+      ORDER BY ${TASK_ORDER}`, [today]);
+  const logs = await pool.query(
+    `SELECT ${LOG_COLS}, t.title AS task_title, s.color AS space_color
+       FROM execution_logs l JOIN tasks t ON t.id = l.task_id JOIN plans p ON p.id = t.plan_id
+       LEFT JOIN spaces s ON s.id = p.space_id
+      WHERE (l.started_at AT TIME ZONE 'Asia/Seoul')::date = $1::date ORDER BY l.started_at`, [today]);
+  const running = await pool.query(
+    `SELECT ${LOG_COLS}, t.title AS task_title FROM execution_logs l JOIN tasks t ON t.id = l.task_id
+      WHERE l.ended_at IS NULL ORDER BY l.started_at DESC LIMIT 1`);
+  const hint = await pool.query(
+    `SELECT i.text, r.period_start, r.period_end FROM improvements i JOIN retrospectives r ON r.id = i.retrospective_id
+      WHERE r.period_end < $1::date ORDER BY r.period_end DESC, i.created_at DESC LIMIT 1`, [today]);
+  res.json({ date: today, tasks: tasks.rows, logs: logs.rows, running: running.rows[0] || null, hint: hint.rows[0] || null });
+}));
+
+// ---------- 돌아보기 (카드 4) ----------
+// 스키마 aggregations 정의 그대로. 각 값마다 근거 기록 목록(evidence)을 같이 돌려준다 (T06-C83).
+async function aggregate(c, planId) {
+  const base = await c.query(
+    `SELECT t.id, t.title, t.status, t.due_date, t.estimated_minutes,
+            (t.status = 'open' AND t.due_date IS NOT NULL AND t.due_date < ${SEOUL_TODAY}) AS is_late
+       FROM tasks t WHERE t.plan_id = $1 AND t.deleted_at IS NULL ORDER BY ${TASK_ORDER}`, [planId]);
+  const tasks = base.rows;
+  const ids = tasks.map((t) => t.id);
+  const logs = ids.length ? (await c.query(
+    `SELECT l.id, l.task_id, l.started_at, l.ended_at, l.actual_minutes, l.blocked_reason
+       FROM execution_logs l WHERE l.task_id = ANY($1::uuid[]) ORDER BY l.started_at, l.id`, [ids])).rows : [];
+  const title = Object.fromEntries(tasks.map((t) => [t.id, t.title]));
+  const ev = (t, extra) => ({ kind: 'task', task_id: t.id, title: t.title, ...extra });
+
+  const done = tasks.filter((t) => t.status === 'done');
+  const delayed = tasks.filter((t) => t.is_late);
+  const blockedIds = [...new Set(logs.filter((l) => l.blocked_reason).map((l) => l.task_id))];
+  const estimated = tasks.reduce((s, t) => s + t.estimated_minutes, 0);
+  const withActual = logs.filter((l) => l.actual_minutes !== null);
+  const actual = withActual.reduce((s, l) => s + l.actual_minutes, 0);
+
+  return {
+    plan_count: { value: tasks.length, evidence: tasks.map((t) => ev(t, { status: t.status })) },
+    done_count: { value: done.length, evidence: done.map((t) => ev(t, { status: t.status })) },
+    delayed_count: { value: delayed.length, evidence: delayed.map((t) => ev(t, { due_date: t.due_date })) },
+    blocked_count: {
+      value: blockedIds.length,
+      evidence: blockedIds.map((id) => ({
+        kind: 'task', task_id: id, title: title[id],
+        reasons: logs.filter((l) => l.task_id === id && l.blocked_reason).map((l) => ({ log_id: l.id, reason: l.blocked_reason })),
+      })),
+    },
+    estimated_minutes: { value: estimated, evidence: tasks.map((t) => ev(t, { minutes: t.estimated_minutes })) },
+    actual_minutes: {
+      value: actual,
+      evidence: withActual.map((l) => ({ kind: 'log', log_id: l.id, task_id: l.task_id, title: title[l.task_id], started_at: l.started_at, minutes: l.actual_minutes })),
+    },
+    diff_minutes: { value: actual - estimated, evidence: [{ kind: 'formula', actual, estimated }] },
+  };
+}
+
+function addDays(d, n) {
+  const x = new Date(d + 'T00:00:00Z');
+  x.setUTCDate(x.getUTCDate() + n);
+  return x.toISOString().slice(0, 10);
+}
+
+router.get('/retro', wrap(async (req, res) => {
+  const start = date(req.query.start, '시작');
+  const end = req.query.end ? date(req.query.end, '끝') : addDays(start, 6);
+  if (end < start) throw new BadRequest('기간이 올바르지 않아요.');
+  const retro = (await pool.query(
+    `SELECT id, plan_id, period_start, period_end, went_well, to_improve, updated_at
+       FROM retrospectives WHERE period_start = $1 AND period_end = $2`, [start, end])).rows[0] || null;
+  let planId = req.query.plan_id ? uuid(req.query.plan_id, '계획') : (retro && retro.plan_id);
+  if (!planId) {
+    const p = await pool.query(
+      `SELECT id FROM plans WHERE start_date <= $2 AND end_date >= $1 ORDER BY start_date DESC, created_at DESC LIMIT 1`, [start, end]);
+    planId = p.rows[0] ? p.rows[0].id : null;
+  }
+  const stats = planId ? await aggregate(pool, planId) : null;
+  const days = Array.from({ length: Math.min(31, (Date.parse(end) - Date.parse(start)) / 86400000 + 1) }, (_, i) => addDays(start, i));
+  const moods = await pool.query(`SELECT mood_date, mood FROM daily_moods WHERE mood_date BETWEEN $1 AND $2`, [start, end]);
+  let bars = days.map((d) => ({ date: d, estimated: 0, actual: 0 }));
+  if (planId) {
+    const est = await pool.query(
+      `SELECT COALESCE((t.planned_start AT TIME ZONE 'Asia/Seoul')::date, t.due_date)::text AS d, sum(t.estimated_minutes)::int AS m
+         FROM tasks t WHERE t.plan_id = $1 AND t.deleted_at IS NULL GROUP BY 1`, [planId]);
+    const act = await pool.query(
+      `SELECT ((l.started_at AT TIME ZONE 'Asia/Seoul')::date)::text AS d, sum(l.actual_minutes)::int AS m
+         FROM execution_logs l JOIN tasks t ON t.id = l.task_id
+        WHERE t.plan_id = $1 AND t.deleted_at IS NULL AND l.actual_minutes IS NOT NULL GROUP BY 1`, [planId]);
+    const e = Object.fromEntries(est.rows.map((r) => [r.d, r.m]));
+    const a = Object.fromEntries(act.rows.map((r) => [r.d, r.m]));
+    bars = days.map((d) => ({ date: d, estimated: e[d] || 0, actual: a[d] || 0 }));
+  }
+  const improvements = retro ? (await pool.query(
+    `SELECT i.id, i.text, i.applied_plan_id, i.applied_task_id, i.applied_at, i.created_at, p.title AS applied_plan_title
+       FROM improvements i LEFT JOIN plans p ON p.id = i.applied_plan_id
+      WHERE i.retrospective_id = $1 ORDER BY i.created_at, i.id`, [retro.id])).rows : [];
+  res.json({ period_start: start, period_end: end, plan_id: planId, retro, stats, days, moods: moods.rows, bars, improvements });
+}));
+
+router.put('/retro', wrap(async (req, res) => {
+  const b = req.body || {};
+  const start = date(b.period_start, '시작');
+  const end = date(b.period_end, '끝');
+  if (end < start) throw new BadRequest('기간이 올바르지 않아요.');
+  const planId = uuid(b.plan_id, '계획', { required: false });
+  const wentWell = text(b.went_well, '잘 된 것', 5000, { required: false });
+  const toImprove = text(b.to_improve, '아쉬운 것', 5000, { required: false });
+  const { rows } = await pool.query(
+    `INSERT INTO retrospectives (plan_id, period_start, period_end, went_well, to_improve)
+     VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (period_start, period_end) DO UPDATE
+       SET plan_id = EXCLUDED.plan_id, went_well = EXCLUDED.went_well, to_improve = EXCLUDED.to_improve, updated_at = now()
+     RETURNING id, plan_id, period_start, period_end, went_well, to_improve, updated_at`,
+    [planId, start, end, wentWell, toImprove]);
+  res.json(rows[0]);
+}));
+
+router.post('/retro/:id/improvements', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '돌아보기');
+  const t = text((req.body || {}).text, '다음 주엔 이렇게', 200);
+  const r = await pool.query('SELECT 1 FROM retrospectives WHERE id = $1', [id]);
+  if (!r.rows.length) throw new BadRequest('돌아보기를 찾을 수 없어요.', 404);
+  const { rows } = await pool.query(
+    `INSERT INTO improvements (retrospective_id, text) VALUES ($1, $2) RETURNING id, text, applied_plan_id, applied_task_id, applied_at, created_at`, [id, t]);
+  res.status(201).json(rows[0]);
+}));
+
+// 다음 주 계획에 넣기 (T06-C33): 대상 계획에 할 일을 만들고 applied_* 를 채운다. 두 번 눌러도 한 번만.
+router.post('/improvements/:id/apply', wrap(async (req, res) => {
+  const id = uuid(req.params.id, '개선점');
+  const b = req.body || {};
+  const planId = uuid(b.plan_id, '계획');
+  const due = date(b.due_date, '마감', { required: false });
+  const out = await tx(async (c) => {
+    const imp = await c.query('SELECT * FROM improvements WHERE id = $1 FOR UPDATE', [id]);
+    if (!imp.rows.length) throw new BadRequest('개선점을 찾을 수 없어요.', 404);
+    if (imp.rows[0].applied_task_id) return { improvement: imp.rows[0], duplicate: true };
+    const plan = await c.query('SELECT 1 FROM plans WHERE id = $1', [planId]);
+    if (!plan.rows.length) throw new BadRequest('계획을 찾을 수 없어요.', 404);
+    const task = await c.query(
+      `INSERT INTO tasks (plan_id, title, due_date, priority, tags, source_improvement_id)
+       VALUES ($1, $2, $3, 'high', ARRAY['다음주엔이렇게'], $4) RETURNING id`, [planId, imp.rows[0].text, due, id]);
+    const upd = await c.query(
+      `UPDATE improvements SET applied_plan_id = $2, applied_task_id = $3, applied_at = now() WHERE id = $1 RETURNING *`,
+      [id, planId, task.rows[0].id]);
+    return { improvement: upd.rows[0], duplicate: false };
+  });
+  res.status(out.duplicate ? 200 : 201).json(out);
+}));
+
+router.put('/moods/:date', wrap(async (req, res) => {
+  const d = date(req.params.date, '날짜');
+  const m = Number((req.body || {}).mood);
+  if (![1, 2, 3].includes(m)) throw new BadRequest('기분 값이 올바르지 않아요.');
+  const { rows } = await pool.query(
+    `INSERT INTO daily_moods (mood_date, mood) VALUES ($1, $2)
+     ON CONFLICT (mood_date) DO UPDATE SET mood = EXCLUDED.mood, updated_at = now() RETURNING mood_date, mood`, [d, m]);
+  res.json(rows[0]);
+}));
+
+// ---------- 내보내기 (T06-C36) ----------
+const EXPORT_TABLES = ['settings', 'spaces', 'plans', 'plan_revisions', 'tasks', 'task_completions',
+  'execution_logs', 'retrospectives', 'improvements', 'daily_moods', 'memos'];
+
+router.get('/export', wrap(async (req, res) => {
+  const out = { exportedAt: new Date().toISOString(), schemaVersion: 2 };
+  await tx(async (c) => {
+    await c.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    for (const t of EXPORT_TABLES) {
+      const order = { daily_moods: 'mood_date', settings: 'id', task_completions: 'completed_at, id' }[t] || 'created_at, id';
+      out[t] = (await c.query(`SELECT * FROM ${t} ORDER BY ${order}`)).rows;
+    }
+  });
+  out.settings = out.settings[0] || null;
+  const stamp = (await seoulToday()).replace(/-/g, '');
+  res.set('Content-Disposition', `attachment; filename="plan-do-see-${stamp}.json"`);
+  res.type('application/json').send(JSON.stringify(out, null, 2));
+}));
+
+// ---------- 오류 ----------
+router.use((req, res) => res.status(404).json({ error: '없는 주소예요.' }));
+// eslint-disable-next-line no-unused-vars
+router.use((err, req, res, next) => {
+  if (err instanceof BadRequest) return res.status(err.status).json({ error: err.message });
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: '요청 형식이 맞지 않아요.' });
+  if (err.code === '23505') return res.status(409).json({ error: '이미 있는 값이에요.' });
+  if (err.code === '23503') return res.status(400).json({ error: '연결된 기록을 찾을 수 없어요.' });
+  if (err.code === '23514' || err.code === '22P02' || err.code === '22007' || err.code === '22008') {
+    return res.status(400).json({ error: '입력값이 규칙에 맞지 않아요.' });
+  }
+  console.error(err);
+  res.status(500).json({ error: '서버에서 문제가 생겼어요. 잠시 뒤에 다시 해 주세요.' });
+});
+
+module.exports = router;
