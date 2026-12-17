@@ -1,6 +1,6 @@
 # 6번 → 7번 자료 옮기기 검증 (T07-C100)
 
-- 실행: 2026-12-17T03:25:33.393Z · 스크립트 `scripts/verify-migration.js`
+- 실행: 2026-12-17T03:53:37.529Z · 스크립트 `scripts/verify-migration.js`
 - 대상: 같은 Render DB의 `pds_test` 스키마 (search_path=pds_test, PostgreSQL 180007)
 - 6번 스키마: 커밋 `49b75a6`의 `schema.sql` · 지정 아이디(OWNER_LOGIN_ID) = `vfy_owner`
 

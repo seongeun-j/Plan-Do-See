@@ -15,8 +15,8 @@ class BadRequest extends Error {
 }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PRIORITIES = ['high', 'medium', 'low'];
-// v3 테마 목록 + 2단계 디자인 교체 전까지 화면에 남아 있는 'fog'
-const THEMES = ['paper', 'oasis', 'lav', 'ink', 'fog', 'rose', 'night'];
+// 스키마 v3 테마 목록
+const THEMES = ['paper', 'oasis', 'lav', 'ink', 'rose', 'night'];
 
 function text(v, name, max, { required = true } = {}) {
   if (v === undefined || v === null) v = '';
@@ -468,7 +468,15 @@ router.get('/today', wrap(async (req, res) => {
     `SELECT i.text, r.period_start, r.period_end FROM improvements i
        JOIN retrospectives r ON r.id = i.retrospective_id AND r.user_id = i.user_id
       WHERE i.user_id = $2 AND r.period_end < $1::date ORDER BY r.period_end DESC, i.created_at DESC LIMIT 1`, [today, uid]);
-  res.json({ date: today, tasks: tasks.rows, logs: logs.rows, running: running.rows[0] || null, hint: hint.rows[0] || null });
+  // 요약 카드 '연속': 그날까지 실행 기록을 남긴 날이 며칠째 이어지는지 (그날 기록이 아직 없으면 전날부터 센다)
+  const logDays = await pool.query(
+    `SELECT DISTINCT ((started_at AT TIME ZONE 'Asia/Seoul')::date)::text AS d FROM execution_logs
+      WHERE user_id = $2 AND (started_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN $1::date - 400 AND $1::date`, [today, uid]);
+  const set = new Set(logDays.rows.map((r) => r.d));
+  let streak = 0; let d = set.has(today) ? today : addDays(today, -1);
+  while (set.has(d)) { streak++; d = addDays(d, -1); }
+  res.json({ date: today, tasks: tasks.rows, logs: logs.rows, running: running.rows[0] || null, hint: hint.rows[0] || null,
+    streak, streak_today: set.has(today) });
 }));
 
 // ---------- 돌아보기 (카드 4) ----------
@@ -635,7 +643,7 @@ router.put('/moods/:date', wrap(async (req, res) => {
 router.get('/calendar', wrap(async (req, res) => {
   const uid = me(req);
   const start = date(req.query.start, '시작');
-  const days = Math.min(31, Math.max(1, Number(req.query.days) || 7));
+  const days = Math.min(42, Math.max(1, Number(req.query.days) || 7)); // 월 달력은 6주(42일)까지
   const end = addDays(start, days - 1);
   const planned = await pool.query(
     `SELECT t.id AS task_id, t.plan_id, t.title, t.planned_start AS start_at,
@@ -672,6 +680,52 @@ router.get('/calendar', wrap(async (req, res) => {
       .localeCompare(String(b.start_at ? new Date(b.start_at).toISOString() : 'z' + (b.due_time || ''))));
   }
   res.json({ start, end, days: out });
+}));
+
+// ---------- 검색 (도구 막대 ⌘K) ----------
+// 내 계획 제목, 할 일 제목·태그, 메모 내용에서 찾는다. 종류마다 8개까지.
+router.get('/search', wrap(async (req, res) => {
+  const uid = me(req);
+  const q = String(req.query.q || '').trim().slice(0, 100);
+  if (!q) return res.json({ q, plans: [], tasks: [], memos: [] });
+  const like = '%' + q.replace(/[\\%_]/g, (ch) => '\\' + ch) + '%';
+  const [plans, tasks, memos] = await Promise.all([
+    pool.query(`SELECT p.id, p.title, p.start_date, p.end_date FROM plans p
+                 WHERE p.user_id = $1 AND p.title ILIKE $2 ORDER BY p.start_date DESC, p.id LIMIT 8`, [uid, like]),
+    pool.query(`SELECT t.id, t.plan_id, t.title, t.tags, t.status, t.due_date, p.title AS plan_title
+                  FROM tasks t JOIN plans p ON p.id = t.plan_id AND p.user_id = t.user_id
+                 WHERE t.user_id = $1 AND t.deleted_at IS NULL
+                   AND (t.title ILIKE $2 OR EXISTS (SELECT 1 FROM unnest(t.tags) g WHERE g ILIKE $2))
+                 ORDER BY t.status, t.due_date NULLS LAST, t.id LIMIT 8`, [uid, like]),
+    pool.query(`SELECT m.id, m.body, m.tags, m.created_at FROM memos m
+                 WHERE m.user_id = $1 AND (m.body ILIKE $2 OR EXISTS (SELECT 1 FROM unnest(m.tags) g WHERE g ILIKE $2))
+                 ORDER BY m.created_at DESC LIMIT 8`, [uid, like]),
+  ]);
+  res.json({ q, plans: plans.rows, tasks: tasks.rows, memos: memos.rows });
+}));
+
+// ---------- 계획 한번에 지우기 (설정) ----------
+// 스키마 v3 bulk_delete: 고른 계획 중 내 것만, 한 트랜잭션에서. 할 일·완료·실행 기록·수정 이력은 CASCADE로 같이 지워진다.
+router.post('/plans/bulk-delete', wrap(async (req, res) => {
+  const uid = me(req);
+  const raw = (req.body || {}).plan_ids;
+  if (!Array.isArray(raw) || !raw.length) throw new BadRequest('지울 계획을 골라 주세요.');
+  if (raw.length > 200) throw new BadRequest('한 번에 200개까지 지울 수 있어요.');
+  const ids = [...new Set(raw.map((v) => uuid(v, '계획')))];
+  const out = await tx(async (c) => {
+    const counted = await c.query(
+      `SELECT count(*)::int AS n FROM tasks WHERE user_id = $1 AND plan_id = ANY($2::uuid[]) AND deleted_at IS NULL`, [uid, ids]);
+    // 돌아보기 일기는 계획이 지워지면 plan_id가 비는데(SET NULL), 같은 기간에 계획 없는 일기가 이미 있으면
+    // (user_id, plan_id, 기간) 고유 조건에 걸린다. 그런 일기만 먼저 지워 트랜잭션이 깨지지 않게 한다.
+    await c.query(
+      `DELETE FROM retrospectives r WHERE r.user_id = $1 AND r.plan_id = ANY($2::uuid[]) AND EXISTS (
+         SELECT 1 FROM retrospectives o WHERE o.user_id = r.user_id AND o.id <> r.id
+            AND o.period_start = r.period_start AND o.period_end = r.period_end
+            AND (o.plan_id IS NULL OR (o.plan_id = ANY($2::uuid[]) AND o.id < r.id)))`, [uid, ids]);
+    const del = await c.query('DELETE FROM plans WHERE user_id = $1 AND id = ANY($2::uuid[]) RETURNING id', [uid, ids]);
+    return { deleted: del.rowCount, tasks: counted.rows[0].n };
+  });
+  res.json(out);
 }));
 
 // ---------- 메모 (스페이스 화면도 씀) ----------

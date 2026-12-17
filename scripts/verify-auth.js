@@ -195,10 +195,29 @@ async function main() {
   check('주소·헤더의 user_id 무시 → B 계획만', r.status === 200 && onlyB);
   r = await http('POST', '/api/plans', { cookie: cB, headers: { 'X-User-Id': uA },
     body: { user_id: uA, title: '[검증 B] user_id 끼워넣기', start_date: '2020-01-06', end_date: '2020-01-12', priority: 'low', success_criteria: 'x', estimated_minutes: 0 } });
-  const owner = r.status === 201 ? (await pool.query('SELECT user_id FROM plans WHERE id = $1', [r.data.id])).rows[0].user_id : null;
+  const injectedId = r.status === 201 ? r.data.id : null;
+  const owner = injectedId ? (await pool.query('SELECT user_id FROM plans WHERE id = $1', [injectedId])).rows[0].user_id : null;
   check('본문의 user_id 무시 → 새 계획 주인은 B', owner === uB, `DB plans.user_id = ${owner === uB ? 'B' : owner === uA ? 'A (실패)' : owner}`);
   r = await http('GET', '/api/memos', { cookie: cB, headers: { 'X-User-Id': uA }, log: false });
   check('메모 목록도 B 것만', r.status === 200 && r.data.memos.every((m) => m.body.includes('[검증 B]')));
+
+  // ---------- 5-2. 2단계에서 생긴 API: 검색 · 계획 한번에 지우기 ----------
+  md.push('## 5-2. 검색과 계획 한번에 지우기도 내 자료만 (B 로그인)', '',
+    `> 검색은 세 조회 모두 user_id 조건. 위치: ${loc('src/api.js', "WHERE p.user_id = $1 AND p.title ILIKE $2")}`,
+    `> 한번에 지우기는 user_id가 본인인 행만 지운다. 위치: ${loc('src/api.js', "DELETE FROM plans WHERE user_id = $1 AND id = ANY($2::uuid[]) RETURNING id")}`, '');
+  r = await http('GET', `/api/search?q=${encodeURIComponent('[검증 A]')}`, { cookie: cB });
+  check('B가 A의 제목으로 검색 → 0건', r.status === 200 && r.data.plans.length + r.data.tasks.length + r.data.memos.length === 0);
+  r = await http('GET', `/api/search?q=${encodeURIComponent('[검증 B]')}`, { cookie: cB, log: false });
+  check('B가 자기 제목으로 검색 → 계획·할 일·메모가 나옴', r.status === 200 && r.data.plans.length > 0 && r.data.tasks.length > 0 && r.data.memos.length > 0
+    && [...r.data.plans, ...r.data.tasks].every((x) => x.title.startsWith('[검증 B]')));
+  const aPlansBefore = (await pool.query('SELECT count(*)::int AS n FROM plans WHERE user_id = $1', [uA])).rows[0].n;
+  r = await http('POST', '/api/plans/bulk-delete', { cookie: cB, body: { plan_ids: [A.plan.id] } });
+  check('B가 A 계획을 한번에 지우기 → 0개 지움', r.status === 200 && r.data.deleted === 0);
+  r = await http('POST', '/api/plans/bulk-delete', { cookie: cB, body: { plan_ids: [A.plan.id, injectedId] } });
+  const aPlansAfter = (await pool.query('SELECT count(*)::int AS n FROM plans WHERE user_id = $1', [uA])).rows[0].n;
+  const injLeft = (await pool.query('SELECT count(*)::int AS n FROM plans WHERE id = $1', [injectedId])).rows[0].n;
+  check('A·B 계획을 섞어 보내면 B 것만 지워지고 A 계획은 그대로', r.status === 200 && r.data.deleted === 1 && injLeft === 0 && aPlansAfter === aPlansBefore,
+    `A 계획 ${aPlansBefore} → ${aPlansAfter}`);
 
   // ---------- 6. 내보내기 ----------
   md.push('## 6. 내보내기는 내 자료만 (비밀번호 해시·세션 제외)', '');

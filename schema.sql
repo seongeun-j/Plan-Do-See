@@ -40,17 +40,22 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- 테마: v3 목록 + 2단계 디자인 교체 전까지 화면에 남아 있는 'fog'
+-- 테마: v3 목록 (기본 paper). 6번의 'fog'는 2단계에서 없어져 paper로 옮긴다.
 CREATE TABLE IF NOT EXISTS settings (
   user_id     uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   diary_title varchar(20) NOT NULL DEFAULT '나의 Plan-Do-See',
-  theme       varchar(20) NOT NULL DEFAULT 'oasis'
-              CHECK (theme IN ('paper','oasis','lav','ink','fog','rose','night')),
+  theme       varchar(20) NOT NULL DEFAULT 'paper',
   font        varchar(20) NOT NULL DEFAULT 'noto'
               CHECK (font IN ('noto','plex','gowun','myeongjo')),
   font_size   char(1) NOT NULL DEFAULT 'm' CHECK (font_size IN ('s','m','l')),
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- 1단계에서 만든 표(fog 포함 CHECK, 기본 oasis)를 v3 규칙으로 맞춘다. 매번 실행해도 결과가 같다.
+UPDATE settings SET theme = 'paper' WHERE theme NOT IN ('paper','oasis','lav','ink','rose','night');
+ALTER TABLE settings DROP CONSTRAINT IF EXISTS settings_theme_check;
+ALTER TABLE settings ADD CONSTRAINT settings_theme_check CHECK (theme IN ('paper','oasis','lav','ink','rose','night'));
+ALTER TABLE settings ALTER COLUMN theme SET DEFAULT 'paper';
 
 -- ---------- 자료 표 (새 DB는 처음부터 user_id NOT NULL) ----------
 CREATE TABLE IF NOT EXISTS spaces (

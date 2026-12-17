@@ -99,7 +99,7 @@ async function claimV2Data(c, userId) {
   if (v2.rows[0].has) {
     await c.query(
       `INSERT INTO settings (user_id, diary_title, theme, font, font_size)
-       SELECT $1, diary_title, theme, font, font_size FROM settings_v2 WHERE id = 1
+       SELECT $1, diary_title, CASE WHEN theme = 'fog' THEN 'paper' ELSE theme END, font, font_size FROM settings_v2 WHERE id = 1
        ON CONFLICT (user_id) DO NOTHING`, [userId]);
   }
   return moved;
