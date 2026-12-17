@@ -1,0 +1,38 @@
+/* 명찰 로그인 (design-reference/Login.dc.html) */
+* { box-sizing: border-box; }
+body { margin: 0; word-break: keep-all; background: #FFFFFF; color: #111111; font-family: Inter, 'Noto Sans KR', sans-serif; font-size: 14px; }
+button, input { font-family: inherit; }
+.stage { position: relative; min-height: 100vh; overflow: hidden; }
+.corner { position: absolute; top: 96px; margin: 0; font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500; line-height: 1.6; }
+.corner.left { left: 96px; }
+.corner.right { right: 96px; text-align: right; }
+.giant { position: absolute; left: 0; right: 0; bottom: 6%; text-align: center; white-space: nowrap; font-weight: 800; font-size: 14vw; line-height: 1; letter-spacing: -0.06em; color: #111111; pointer-events: none; user-select: none; }
+.hang { position: relative; display: flex; flex-direction: column; align-items: center; z-index: 1; padding-bottom: 40px; }
+.lanyard { display: block; }
+.badge { width: 340px; max-width: calc(100vw - 24px); margin-top: -4px; border-radius: 22px; padding: 14px; background: rgba(240, 242, 245, 0.75); border: 1.5px solid rgba(0, 0, 0, 0.10); box-shadow: 0 30px 60px rgba(0, 0, 0, 0.18); transform-origin: 50% 0; animation: sway 5s ease-in-out infinite; backdrop-filter: blur(2px); }
+.badge:focus-within { animation-play-state: paused; }
+@keyframes sway { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(-3deg); } }
+@media (prefers-reduced-motion: reduce) { .badge { animation: none; } }
+.holes { display: flex; justify-content: space-between; padding: 0 10px 10px; }
+.holes .dot { width: 18px; height: 18px; border-radius: 9px; border: 1.5px solid rgba(0, 0, 0, 0.15); background: #FFFFFF; }
+.holes .slot { width: 70px; height: 10px; margin-top: 4px; border-radius: 5px; border: 1.5px solid rgba(0, 0, 0, 0.15); background: #FFFFFF; }
+.card { border-radius: 12px; background: #FFFFFF; padding: 26px 24px 22px; display: flex; flex-direction: column; gap: 14px; }
+h1 { margin: 0; font-weight: 800; font-size: 34px; line-height: 1.05; letter-spacing: -0.03em; word-break: keep-all; overflow-wrap: anywhere; }
+.blue { color: #2747D9; }
+.caption { font-size: 11px; font-family: 'IBM Plex Mono', monospace; color: #555555; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #555555; }
+label[hidden] { display: none; }
+input { min-height: 42px; border-radius: 6px; padding: 0 12px; font-size: 14px; border: 1px solid #DADADA; color: #111111; background: #FAFAFA; }
+input:focus { outline: 2px solid #2747D9; outline-offset: 0; border-color: transparent; background: #FFFFFF; }
+.hint { font-size: 11px; color: #6B6B6B; }
+.err { font-size: 12px; color: #B3261E; }
+.cta { min-height: 46px; border: 0; border-radius: 6px; font-size: 15px; font-weight: 600; cursor: pointer; background: #111111; color: #FFFFFF; }
+.cta:disabled { opacity: 0.6; cursor: progress; }
+.cta:focus-visible, .flip:focus-visible { outline: 2px solid #2747D9; outline-offset: 2px; }
+.foot { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+.pds { display: flex; gap: 6px; }
+.pds span { border-radius: 6px; padding: 3px 9px; color: #FFFFFF; }
+.pds .p { background: #111111; } .pds .d { background: #D7362B; } .pds .s { background: #2747D9; }
+.flip { border: 0; background: transparent; padding: 6px 0; cursor: pointer; font-size: 12px; color: #2747D9; text-decoration: underline; }
+.flip:hover { color: #1A27B8; }
+@media (max-width: 760px) { .corner { display: none; } .giant { font-size: 24vw; } }

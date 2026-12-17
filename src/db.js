@@ -40,12 +40,45 @@ const ssl = sslFor(url);
 // 비밀번호는 빼고 호스트와 SSL 여부만 남긴다 (배포 로그 확인용).
 console.log(`DB 연결: host=${hostOf(url) || '(해석 실패)'} ssl=${ssl ? 'on' : 'off'}`);
 
-const pool = new Pool({ connectionString: url, ssl, max: 5 });
+// PGSCHEMA: 검증용으로 같은 DB 안의 다른 스키마(예: pds_test)만 쓰고 싶을 때. 비워 두면 기본(public).
+const schema = String(process.env.PGSCHEMA || '').trim();
+if (schema && !/^[a-z_][a-z0-9_]{0,62}$/.test(schema)) {
+  console.error('PGSCHEMA는 영문 소문자·숫자·_ 로만 적어 주세요.');
+  process.exit(1);
+}
+if (schema) console.log(`DB 스키마: ${schema}`);
+
+const pool = new Pool({ connectionString: url, ssl, max: 5, ...(schema ? { options: `-c search_path=${schema}` } : {}) });
 pool.on('error', (err) => console.error('DB pool error:', err.message));
+
+const OWNED_TABLES = ['spaces', 'plans', 'retrospectives', 'improvements', 'plan_revisions', 'tasks',
+  'task_completions', 'execution_logs', 'daily_moods', 'memos'];
 
 async function migrate() {
   const sql = fs.readFileSync(path.join(__dirname, '..', 'schema.sql'), 'utf8');
+  if (schema) await pool.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
   await pool.query(sql);
+  await finalize(pool);
+}
+
+// 주인 없는 행(6번 자료)이 다 옮겨진 표만 user_id를 NOT NULL로 바꾼다 (스키마 v3 migration_from_v2 마지막 단계).
+async function finalize(c) {
+  for (const t of OWNED_TABLES) {
+    const col = await c.query(
+      `SELECT is_nullable FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = $1 AND column_name = 'user_id'`, [t]);
+    if (col.rows[0] && col.rows[0].is_nullable === 'YES') {
+      const orphan = await c.query(`SELECT 1 FROM ${t} WHERE user_id IS NULL LIMIT 1`);
+      if (!orphan.rows.length) await c.query(`ALTER TABLE ${t} ALTER COLUMN user_id SET NOT NULL`);
+    }
+  }
+  // daily_moods의 기본 키 (user_id, mood_date)
+  await c.query(`DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'daily_moods'::regclass AND contype = 'p')
+       AND NOT EXISTS (SELECT 1 FROM daily_moods WHERE user_id IS NULL) THEN
+      ALTER TABLE daily_moods ADD CONSTRAINT daily_moods_user_date_pk PRIMARY KEY (user_id, mood_date);
+    END IF;
+  END $$`);
 }
 
 async function tx(fn) {
@@ -63,4 +96,4 @@ async function tx(fn) {
   }
 }
 
-module.exports = { pool, migrate, tx };
+module.exports = { pool, migrate, finalize, tx, OWNED_TABLES, schema };

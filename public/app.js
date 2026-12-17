@@ -51,6 +51,7 @@ async function api(method, path, body, headers = {}) {
   const opt = { method, headers: { ...headers } };
   if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
   const res = await fetch('/api' + path, opt);
+  if (res.status === 401) { location.replace('/login'); throw new Error('로그인이 필요해요.'); }
   if (res.status === 204) return null;
   let data = null;
   try { data = await res.json(); } catch { /* 빈 응답 */ }
@@ -110,6 +111,25 @@ function applySettings() {
   root.dataset.theme = s.theme; root.dataset.font = s.font; root.dataset.size = s.font_size;
   $('side-title').textContent = s.diary_title;
   document.title = `${s.diary_title} · Plan-Do-See`;
+  // 로그인 화면의 명찰 제목으로 쓴다 (서버는 로그인 전에 사용자 정보를 주지 않음)
+  try { localStorage.setItem('pds.diaryTitle', s.diary_title); } catch { /* 저장소를 못 쓰는 브라우저 */ }
+}
+
+// ---------- 계정 (로그인 · 세션) ----------
+async function authCall(method, path, body) {
+  const res = await fetch('/auth' + path, {
+    method, credentials: 'same-origin',
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 204) return null;
+  let data = null; try { data = await res.json(); } catch { /* 빈 응답 */ }
+  if (!res.ok) throw new Error((data && data.error) || `요청이 실패했어요 (${res.status})`);
+  return data;
+}
+async function logout() {
+  try { await authCall('POST', '/logout'); } catch { /* 이미 풀린 세션 */ }
+  location.replace('/login');
 }
 
 // ---------- 사이드바 ----------
@@ -1098,6 +1118,7 @@ function viewSettings() {
   title.addEventListener('change', () => saveSetting({ diary_title: title.value }));
   return h('div', { class: 'settings' },
     h('h1', { class: 'h-big', style: { fontSize: '30px' } }, '설정'),
+    viewAccount(),
     h('section', null, h('label', { for: 'diary-title', style: { fontWeight: 700 } }, '다이어리 이름'), title, h('div', { class: 'small mute' }, '왼쪽 위에 보여요 · 20자까지')),
     h('section', null,
       h('div', null, h('b', null, '테마'), h('div', { class: 'mute', style: { fontSize: '13px', marginTop: '4px' } }, '고르면 배경부터 버튼까지 전체 색이 바뀌어요')),
@@ -1115,14 +1136,58 @@ function viewSettings() {
       h('div', null, h('span', null, '내 데이터 전체를 파일 하나로 받기'), h('a', { class: 'btn-dark', href: '/api/export', style: { display: 'inline-flex', alignItems: 'center', textDecoration: 'none', minHeight: '40px' } }, '내보내기 (.json)'))));
 }
 
+// 계정: 아이디, 비밀번호 바꾸기, 로그아웃, 계정 삭제
+function viewAccount() {
+  const loginId = (state.user && state.user.login_id) || '';
+  const field = (id, label, auto) => h('label', { for: id, style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
+    h('span', { class: 'small mute' }, label), h('input', { id, type: 'password', autocomplete: auto, maxlength: 72 }));
+  const pwForm = h('form', { style: { display: 'flex', flexDirection: 'column', gap: '8px', maxWidth: '360px' } },
+    field('pw-cur', '지금 비밀번호', 'current-password'),
+    field('pw-new', '새 비밀번호 (8자 이상)', 'new-password'),
+    field('pw-new2', '새 비밀번호 확인', 'new-password'),
+    h('div', { class: 'small mute' }, '바꾸면 다른 기기에 남아 있는 로그인도 모두 풀려요'),
+    h('button', { type: 'submit', class: 'btn-dark' }, '비밀번호 바꾸기'));
+  pwForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const r = await authCall('POST', '/password', {
+        current_password: $('pw-cur').value, new_password: $('pw-new').value, new_password_confirm: $('pw-new2').value });
+      pwForm.reset();
+      toast(`비밀번호를 바꿨어요. 다른 기기 로그인 ${r.other_sessions_signed_out}개를 풀었어요.`);
+    } catch (err) { fail(err); }
+  });
+  const del = h('button', { type: 'button', class: 'btn-ghost', style: { color: '#D32F2F', borderColor: '#D32F2F' } }, '계정 삭제');
+  del.addEventListener('click', async () => {
+    const typed = prompt(`계정을 지우면 계획, 할 일, 기록, 메모가 모두 함께 지워지고 되돌릴 수 없어요.\n지우려면 아이디(${loginId})를 그대로 적어 주세요.`);
+    if (typed === null) return;
+    try {
+      await authCall('DELETE', '/account', { confirm_login_id: typed });
+      try { localStorage.removeItem('pds.diaryTitle'); } catch { /* 무시 */ }
+      location.replace('/login');
+    } catch (err) { fail(err); }
+  });
+  const out = h('button', { type: 'button', class: 'btn-ghost', onClick: logout }, '로그아웃');
+  return h('section', null,
+    h('b', null, '계정'),
+    h('div', { class: 'rows-card', style: { marginTop: '8px' } },
+      h('div', null, h('span', null, '아이디'), h('b', null, loginId)),
+      h('div', null, h('span', null, '이 기기에서 나가기'), out)),
+    h('div', { style: { marginTop: '12px' } }, pwForm),
+    h('div', { style: { marginTop: '16px', padding: '12px', border: '1px solid #D32F2F', borderRadius: '8px' } },
+      h('div', { style: { color: '#D32F2F', fontWeight: 700 } }, '계정 삭제'),
+      h('p', { class: 'small', style: { margin: '6px 0 10px' } }, '계정을 지우면 계획, 할 일, 기록, 메모가 모두 함께 지워지고 되돌릴 수 없어요.'),
+      del));
+}
+
 // ---------- 시작 ----------
 async function boot() {
   $('btn-new').addEventListener('click', () => { setMenu(false); newRecordMenu(); });
   $('btn-menu').addEventListener('click', () => setMenu(!document.querySelector('.side').classList.contains('open')));
   $('btn-settings').addEventListener('click', () => go('settings'));
+  $('btn-logout').addEventListener('click', logout);
   try {
     const b = await api('GET', '/bootstrap');
-    state.settings = b.settings; state.spaces = b.spaces; state.today = b.today; state.counts = b.counts;
+    state.settings = b.settings; state.spaces = b.spaces; state.today = b.today; state.counts = b.counts; state.user = b.user;
     applySettings();
     await render();
   } catch (err) {
