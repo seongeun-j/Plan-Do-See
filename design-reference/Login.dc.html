@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Plan-Do-See 다이어리 – 명찰 로그인</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&amp;family=Noto+Sans+KR:wght@400;500;700;800&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;word-break:keep-all}
+a{color:#2747D9}a:hover{color:#1A27B8}
+button,input{font-family:inherit}
+@keyframes sway{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(-3deg)}}
+.badge{transform-origin:50% 0;animation:sway 5s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.badge{animation:none}}
+@media (max-width:760px){.corner{display:none !important}.giant{font-size:24vw !important}}
+</style>
+</helmet>
+<div style="position: relative; min-height: 100vh; overflow: hidden; background: #FFFFFF; color: #111111; font-family: Inter, 'Noto Sans KR', sans-serif; font-size: 14px">
+<p class="corner" style="position: absolute; left: 96px; top: 96px; margin: 0; font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500; line-height: 1.6">계획하고, 해 보고,<br>돌아보는 다이어리.</p>
+<p class="corner" style="position: absolute; right: 96px; top: 96px; margin: 0; text-align: right; font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500; line-height: 1.6">오늘의 나에게<br>명찰을 걸어 주세요.</p>
+<div aria-hidden="true" class="giant" style="position: absolute; left: 0; right: 0; bottom: 6%; text-align: center; white-space: nowrap; font-weight: 800; font-size: 14vw; line-height: 1; letter-spacing: -0.06em; color: #111111">Plan-Do-See</div>
+<div style="position: relative; display: flex; flex-direction: column; align-items: center; padding-top: 0">
+<svg width="240" height="230" viewBox="0 0 240 230" aria-hidden="true" style="display: block"><path d="M40 0 L114 214 M200 0 L126 214" stroke="#151515" stroke-width="16" stroke-linecap="butt" fill="none"></path><rect x="108" y="206" width="24" height="16" rx="4" fill="#B9B9B9"></rect><path d="M120 222 v10" stroke="#9A9A9A" stroke-width="4"></path></svg>
+<div class="badge" style="width: 340px; margin-top: -4px; box-sizing: border-box; border-radius: 22px; padding: 14px; background: rgba(240,242,245,0.75); border: 1.5px solid rgba(0,0,0,0.10); box-shadow: 0 30px 60px rgba(0,0,0,0.18)">
+<div style="display: flex; justify-content: space-between; padding: 0 10px 10px"><span style="width: 18px; height: 18px; border-radius: 9px; border: 1.5px solid rgba(0,0,0,0.15); background: #FFFFFF"></span><span style="width: 70px; height: 10px; margin-top: 4px; border-radius: 5px; border: 1.5px solid rgba(0,0,0,0.15); background: #FFFFFF"></span><span style="width: 18px; height: 18px; border-radius: 9px; border: 1.5px solid rgba(0,0,0,0.15); background: #FFFFFF"></span></div>
+<div style="border-radius: 12px; background: #FFFFFF; padding: 26px 24px 22px; display: flex; flex-direction: column; gap: 14px">
+<h1 style="margin: 0; font-weight: 800; font-size: 34px; line-height: 1.05; letter-spacing: -0.03em; word-break: keep-all">{{t1}}<span style="color: #2747D9">{{t2}}</span></h1>
+<div style="font-size: 11px; font-family: 'IBM Plex Mono', monospace; color: #555555">{{caption}}</div>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #555555">아이디<input placeholder="아이디" autocomplete="username" style="min-height: 42px; border-radius: 6px; padding: 0 12px; font-size: 14px; border: 1px solid #DADADA; color: #111111; background: #FAFAFA"></label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #555555">비밀번호<input type="password" placeholder="비밀번호" autocomplete="current-password" style="min-height: 42px; border-radius: 6px; padding: 0 12px; font-size: 14px; border: 1px solid #DADADA; color: #111111; background: #FAFAFA"></label>
+<sc-if value="{{isSignup}}" hint-placeholder-val="{{ false }}">
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #555555">비밀번호 확인<input type="password" placeholder="한 번 더" autocomplete="new-password" style="min-height: 42px; border-radius: 6px; padding: 0 12px; font-size: 14px; border: 1px solid #DADADA; color: #111111; background: #FAFAFA"></label>
+</sc-if>
+<sc-if value="{{showErr}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="font-size: 12px; color: #B3261E">아이디 또는 비밀번호가 올바르지 않습니다.</div>
+</sc-if>
+<button onClick="{{submit}}" style="min-height: 46px; border: 0; border-radius: 6px; font-size: 15px; font-weight: 600; cursor: pointer; background: #111111; color: #FFFFFF">{{cta}}</button>
+<div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px">
+<span style="display: flex; gap: 6px"><span style="border-radius: 6px; padding: 3px 9px; background: #111111; color: #FFFFFF">Plan</span><span style="border-radius: 6px; padding: 3px 9px; background: #D7362B; color: #FFFFFF">Do</span><span style="border-radius: 6px; padding: 3px 9px; background: #2747D9; color: #FFFFFF">See</span></span>
+<button onClick="{{flip}}" style="border: 0; background: transparent; padding: 6px 0; cursor: pointer; font-size: 12px; color: #2747D9; text-decoration: underline">{{switchLabel}}</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"diaryTitle":{"editor":"text","default":"나의 다이어리"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { mode: 'login', err: false }; }
+  renderVals() {
+    const su = this.state.mode === 'signup';
+    const title = (this.props.diaryTitle ?? '나의 다이어리').trim() || '나의 다이어리';
+    const cut = title.lastIndexOf(' ');
+    const t1 = cut > 0 ? title.slice(0, cut + 1) : '', t2 = cut > 0 ? title.slice(cut + 1) : title;
+    return {
+      t1, t2, isSignup: su, showErr: this.state.err && !su,
+      caption: su ? '새 명찰을 만들어요 · 같은 아이디는 한 번만' : '명찰을 걸면 오늘의 기록이 열려요',
+      cta: su ? '명찰 만들기' : '명찰 걸고 들어가기',
+      switchLabel: su ? '이미 명찰이 있어요' : '처음이라면 명찰 만들기',
+      flip: () => this.setState({ mode: su ? 'login' : 'signup', err: false }),
+      submit: () => this.setState({ err: !su })
+    };
+  }
+}
+</script>
+</body>
+</html>

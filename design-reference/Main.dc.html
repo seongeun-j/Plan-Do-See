@@ -8,7 +8,7 @@
 <body>
 <x-dc>
 <helmet>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Noto+Sans+KR:wght@400;500;600;700;800&amp;family=Gowun+Dodum&amp;family=Nanum+Myeongjo:wght@400;700;800&amp;family=IBM+Plex+Sans+KR:wght@400;500;600;700&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;family=Noto+Sans+KR:wght@400;500;600;700;800&amp;family=Gowun+Dodum&amp;family=Nanum+Myeongjo:wght@400;700;800&amp;family=IBM+Plex+Sans+KR:wght@400;500;600;700&amp;display=swap">
 <style>
 body{margin:0;word-break:keep-all}
 a{color:inherit}a:hover{opacity:.8}
@@ -19,14 +19,14 @@ button,input,textarea{font-family:inherit}
 </style>
 </helmet>
 <div class="bdroot" style="min-height: 100vh; box-sizing: border-box; padding: 44px 36px; background: {{th.bd}}; font-family: {{font}}; font-size: 14px; color: {{th.ink}}">
-<div class="win" style="max-width: 1240px; height: 880px; margin: 0 auto; border-radius: 22px; overflow: hidden; display: flex; flex-wrap: wrap; background: {{th.win}}; box-shadow: 0 30px 80px rgba(0,0,0,0.28), 0 0 0 1px rgba(0,0,0,0.04)">
+<div class="win" style="max-width: 1240px; height: 880px; margin: 0 auto; border-radius: 10px; overflow: hidden; display: flex; flex-wrap: wrap; background: {{th.win}}; box-shadow: 0 16px 48px rgba(0,0,0,0.10), 0 0 0 1px rgba(0,0,0,0.07)">
 
 <aside class="side" style="flex: 0 0 236px; height: 100%; overflow-y: auto; box-sizing: border-box; padding: 20px 12px 16px; display: flex; flex-direction: column; gap: 2px; background: {{th.side}}">
 <div style="padding: 0 8px 14px">
 <div class="one" style="font-size: 16px; font-weight: 700">{{title}}</div>
 <div style="font-size: 12px; color: {{th.mute}}; margin-top: 2px">12월 16일 수요일</div>
 </div>
-<button onClick="{{goNotes}}" style="display: flex; align-items: center; gap: 8px; border: 0; border-radius: 12px; min-height: 44px; padding: 0 14px; margin-bottom: 12px; font-size: 14px; font-weight: 600; cursor: pointer; background: {{th.dark}}; color: {{th.darkInk}}">
+<button onClick="{{goNotes}}" style="display: flex; align-items: center; gap: 8px; border: 0; border-radius: 8px; min-height: 44px; padding: 0 14px; margin-bottom: 12px; font-size: 14px; font-weight: 600; cursor: pointer; background: {{th.dark}}; color: {{th.darkInk}}">
 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>새 기록</button>
 <sc-for list="{{nav}}" as="n" hint-placeholder-count="5">
 <button onClick="{{n.go}}" style="display: flex; align-items: center; gap: 10px; border: 0; border-radius: 10px; min-height: 40px; padding: 0 10px; text-align: left; font-size: 14px; cursor: pointer; background: {{n.bg}}; color: {{th.ink}}; font-weight: {{n.fw}}">
@@ -40,7 +40,12 @@ button,input,textarea{font-family:inherit}
 <span style="flex: 1">{{s.name}}</span><span style="font-size: 12px; color: {{th.mute}}">{{s.count}}</span>
 </button>
 </sc-for>
-<div style="margin-top: auto; padding-top: 18px; display: flex; gap: 6px">
+<div style="margin-top: auto; padding-top: 18px; display: flex; align-items: center; gap: 10px; padding-left: 6px; padding-bottom: 10px">
+<span aria-hidden="true" style="width: 28px; height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-family: {{num}}; font-size: 12px; font-weight: 600; background: {{th.dark}}; color: {{th.darkInk}}">{{initial}}</span>
+<span class="one" style="flex: 1; font-size: 13px">{{userId}}</span>
+<button onClick="{{goLogin}}" aria-label="로그아웃" style="width: 36px; height: 36px; border-radius: 6px; border: 1px solid {{th.line}}; background: {{th.card}}; color: {{th.ink}}; cursor: pointer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"></path></svg></button>
+</div>
+<div style="display: flex; gap: 6px">
 <button onClick="{{goSettings}}" style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border-radius: 10px; border: 1px solid {{th.line}}; background: {{th.card}}; color: {{th.ink}}; font-size: 13px; cursor: pointer">
 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg>설정</button>
 <button aria-label="전체 데이터 내보내기" style="width: 44px; min-height: 40px; border-radius: 10px; border: 1px solid {{th.line}}; background: {{th.card}}; color: {{th.ink}}; cursor: pointer">
@@ -49,30 +54,43 @@ button,input,textarea{font-family:inherit}
 </aside>
 
 <main class="mainp" style="flex: 999 1 560px; min-width: 0; height: 100%; overflow-y: {{mainOv}}; box-sizing: border-box; padding: 22px 34px 26px"><div class="fill" style="display: flex; flex-direction: column; gap: 18px; zoom: {{scale}}; height: {{innerH}}">
-<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: {{th.mute}}">
-<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0"></path></svg>
-<span>지금은 로그인이 없어 링크를 아는 사람은 누구나 볼 수 있습니다. 남이 봐도 괜찮은 내용만 넣으세요.</span>
+<div style="display: flex; align-items: center; gap: 10px; padding-bottom: 12px; margin-bottom: -4px; border-bottom: 1px solid {{th.line}}; font-size: 13px">
+<span style="color: {{th.mute}}">{{title}}</span><span style="color: {{th.mute}}">/</span><b style="font-weight: 600">{{crumb}}</b>
+<span style="margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: {{th.mute}}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0"></path></svg>나만 보기</span>
+<label style="display: flex; align-items: center; gap: 8px; min-width: 200px; min-height: 32px; padding: 0 10px; border-radius: 6px; background: {{th.side}}; border: 1px solid {{th.line}}; color: {{th.mute}}; font-size: 12px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg><input aria-label="전체 검색" placeholder="검색하거나 이동하기" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; color: {{th.ink}}"><span style="font-family: {{num}}; font-size: 11px">⌘K</span></label>
 </div>
 
 <sc-if value="{{isToday}}" hint-placeholder-val="{{ true }}">
 <div class="row" style="display: flex; gap: 28px; flex: 1; min-height: 0">
 <section class="scr" style="flex: 3 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 14px">
-<div style="display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap">
-<h1 style="margin: 0; font-size: 104px; line-height: 0.85; font-weight: 800; letter-spacing: -0.05em">16</h1>
-<div style="padding-bottom: 6px">
-<div style="font-size: 20px; font-weight: 700; color: {{th.hot}}">수</div>
-<div style="font-size: 14px; color: {{th.mute}}; margin-top: 2px">12월 · 할 일 5개 중 {{doneCount}}개 완료</div>
+<div style="display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap">
+<div><h1 style="margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.02em">오늘</h1><div style="font-size: 13px; color: {{th.mute}}; margin-top: 2px">2026년 12월 16일 수요일</div></div>
+<div style="margin-left: auto; display: flex; gap: 6px">
+<button onClick="{{goWeek}}" style="border-radius: 8px; min-height: 36px; padding: 0 12px; font-size: 13px; cursor: pointer; background: {{th.card}}; color: {{th.ink}}; border: 1px solid {{th.line}}">캘린더</button>
+<button onClick="{{goPlan}}" style="border: 0; border-radius: 8px; min-height: 36px; padding: 0 14px; font-size: 13px; font-weight: 600; cursor: pointer; background: {{th.hot}}; color: #FFFFFF">+ 할 일</button>
 </div>
-<button onClick="{{goPlan}}" style="margin-left: auto; border: 0; border-radius: 999px; min-height: 44px; padding: 0 18px; font-size: 14px; font-weight: 600; cursor: pointer; background: {{th.dark}}; color: {{th.darkInk}}">+ 할 일</button>
 </div>
-<div style="display: flex; gap: 4px; overflow-x: auto; border-top: 2px solid {{th.ink}}; padding-top: 10px">
+<div style="display: flex; gap: 4px; overflow-x: auto">
 <sc-for list="{{dates}}" as="d" hint-placeholder-count="7">
 <div style="flex: 1 0 44px; text-align: center; padding: 6px 0; border-radius: 10px; background: {{d.bg}}">
-<div style="font-size: 11px; color: {{d.sub}}">{{d.w}}</div><div style="font-size: 17px; font-weight: 700; color: {{d.fg}}">{{d.n}}</div>
+<div style="font-family: {{num}}; font-size: 18px; font-weight: 600; color: {{d.fg}}">{{d.n}}</div><div style="font-size: 11px; color: {{d.sub}}">{{d.w}}</div>
 </div>
 </sc-for>
 </div>
-<div style="flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: 18px; padding: 16px 16px 12px; background: {{th.card}}; border: 1px solid {{th.line}}">
+<div style="border-radius: 12px; padding: 14px; background: {{th.side}}; border: 1px solid {{th.line}}; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center"><b style="flex: 1">좋은 저녁이에요</b><span style="font-size: 12px; color: {{th.mute}}">할 일 5개 중 {{doneCount}}개 완료</span></div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{sumCards}}" as="c" hint-placeholder-count="4">
+<button onClick="{{c.go}}" style="text-align: left; cursor: pointer; border-radius: 10px; padding: 10px 12px; background: {{th.card}}; color: {{th.ink}}; border: 1px solid {{th.line}}">
+<div style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: {{c.c}}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{c.d}}"></path></svg>{{c.label}}</div>
+<div style="font-family: {{num}}; font-size: 24px; font-weight: 600; margin-top: 6px">{{c.n}}</div>
+<div class="one" style="font-size: 11px; color: {{th.mute}}">{{c.sub}}</div>
+</button>
+</sc-for>
+</div>
+<label style="display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 12px; border-radius: 8px; background: {{th.card}}; border: 1px solid {{th.line}}; color: {{th.mute}}; font-size: 13px"><span style="color: {{th.hot}}; font-weight: 700">+</span><input aria-label="빠른 추가" placeholder="새 할 일 — 예: 내일 3시 스키마 설계 #업무" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; color: {{th.ink}}"></label>
+</div>
+<div style="flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: 10px; padding: 16px 16px 12px; background: {{th.card}}; border: 1px solid {{th.line}}">
 <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 12px">
 <b style="font-size: 15px">타임라인</b>
 <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: {{th.mute}}"><span style="width: 14px; height: 10px; border-radius: 3px; border: 1.5px dashed {{th.mute}}"></span>계획</span>
@@ -82,7 +100,7 @@ button,input,textarea{font-family:inherit}
 <div class="scr" style="display: flex; gap: 8px; flex: 1; min-height: 0; overflow-y: auto">
 <div style="width: 40px; flex: none; position: relative; height: 612px">
 <sc-for list="{{hours}}" as="h" hint-placeholder-count="16">
-<div style="position: absolute; left: 0; top: {{h.top}}; font-size: 11px; color: {{th.mute}}; font-variant-numeric: tabular-nums">{{h.label}}</div>
+<div style="position: absolute; left: 0; top: {{h.top}}; font-family: {{num}}; font-size: 11px; color: {{th.mute}}; font-variant-numeric: tabular-nums">{{h.label}}</div>
 </sc-for>
 </div>
 <div style="flex: 1; min-width: 0; position: relative; height: 612px; background-image: repeating-linear-gradient(to bottom, {{th.line}} 0 1px, transparent 1px 36px)">
@@ -104,26 +122,26 @@ button,input,textarea{font-family:inherit}
 </div>
 </section>
 <aside class="scr" style="flex: 2 1 0; min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px">
-<div style="border-radius: 18px; padding: 20px; background: {{th.dark}}; color: {{th.darkInk}}">
+<div style="border-radius: 10px; padding: 20px; background: {{th.dark}}; color: {{th.darkInk}}">
 <div style="font-size: 12px; opacity: 0.75">지금 하는 중</div>
 <div class="one" style="font-weight: 600; margin-top: 4px">알고리즘 문제 3개 풀기</div>
-<div style="font-size: 46px; font-weight: 700; letter-spacing: -0.03em; margin: 12px 0 16px; font-variant-numeric: tabular-nums">42:10</div>
+<div style="font-family: {{num}}; font-size: 44px; font-weight: 500; letter-spacing: -0.02em; margin: 12px 0 16px; font-variant-numeric: tabular-nums">42:10</div>
 <div style="display: flex; gap: 8px">
-<button style="flex: 1; min-height: 44px; border: 0; border-radius: 999px; font-weight: 600; cursor: pointer; background: {{th.acc}}; color: {{th.accInk}}">끝내기</button>
-<button style="flex: 1; min-height: 44px; border-radius: 999px; cursor: pointer; background: transparent; color: {{th.darkInk}}; border: 1px solid {{th.darkLine}}">막혔어요</button>
+<button style="flex: 1; min-height: 44px; border: 0; border-radius: 8px; font-weight: 600; cursor: pointer; background: {{th.acc}}; color: {{th.accInk}}">끝내기</button>
+<button style="flex: 1; min-height: 44px; border-radius: 8px; cursor: pointer; background: transparent; color: {{th.darkInk}}; border: 1px solid {{th.darkLine}}">막혔어요</button>
 </div>
 </div>
-<div style="border-radius: 18px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}">
+<div style="border-radius: 10px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}">
 <div style="font-weight: 700; margin-bottom: 4px">오늘 할 일</div>
 <sc-for list="{{tasks}}" as="t" hint-placeholder-count="5">
 <div style="display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid {{th.line}}">
-<button onClick="{{t.toggle}}" aria-label="완료 표시" style="flex: none; width: 22px; height: 22px; border-radius: 7px; padding: 0; cursor: pointer; font-size: 12px; border: 1.5px solid {{t.ring}}; background: {{t.fill}}; color: {{th.darkInk}}">{{t.mark}}</button>
+<button onClick="{{t.toggle}}" aria-label="완료 표시" style="flex: none; width: 22px; height: 22px; border-radius: 50%; padding: 0; cursor: pointer; font-size: 12px; border: 1.5px solid {{t.ring}}; background: {{t.fill}}; color: {{th.darkInk}}">{{t.mark}}</button>
 <div style="flex: 1; min-width: 0"><div class="one" style="font-size: 13px; font-weight: 500; text-decoration: {{t.deco}}; opacity: {{t.op}}">{{t.title}}</div><div class="one" style="font-size: 11px; color: {{t.noteColor}}">{{t.note}}</div></div>
-<span style="width: 6px; height: 6px; border-radius: 3px; flex: none; background: {{t.c}}"></span>
+<span style="flex: none; font-size: 11px; border-radius: 6px; padding: 2px 7px; background: {{t.chipBg}}; color: {{t.c}}; font-weight: 600">{{t.tag}}</span>
 </div>
 </sc-for>
 </div>
-<div style="border-radius: 18px; padding: 16px 18px; background: {{th.chip}}; color: {{th.chipInk}}">
+<div style="border-radius: 10px; padding: 16px 18px; background: {{th.chip}}; color: {{th.chipInk}}">
 <div style="font-size: 12px; font-weight: 600">지난주의 나에게서</div>
 <div style="margin-top: 6px; line-height: 1.5">그래프 문제는 개념부터 정리하고 풀기</div>
 </div>
@@ -136,31 +154,49 @@ button,input,textarea{font-family:inherit}
 <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 2px solid {{th.ink}}">
 <h1 style="margin: 0; font-size: 26px; font-weight: 700">12월 <span style="color: {{th.mute}}; font-weight: 500">2026</span></h1>
 <div style="margin-left: auto; display: flex; gap: 6px">
-<span style="border-radius: 999px; padding: 7px 14px; font-size: 13px; border: 1px solid {{th.line}}">오늘</span>
-<span style="border-radius: 999px; padding: 7px 14px; font-size: 13px; background: {{th.dark}}; color: {{th.darkInk}}">이번 주</span>
-<span style="border-radius: 999px; padding: 7px 14px; font-size: 13px; border: 1px solid {{th.line}}">월</span>
+<button style="border-radius: 8px; min-height: 36px; padding: 0 14px; font-size: 13px; cursor: pointer; background: {{th.card}}; color: {{th.ink}}; border: 1px solid {{th.line}}">오늘</button>
+<div role="group" aria-label="보기 방식" style="display: flex; border-radius: 8px; overflow: hidden; border: 1px solid {{th.line}}">
+<button onClick="{{calWeek}}" style="border: 0; min-height: 36px; padding: 0 16px; font-size: 13px; cursor: pointer; background: {{cw.bg}}; color: {{cw.fg}}">주</button>
+<button onClick="{{calMonth}}" style="border: 0; min-height: 36px; padding: 0 16px; font-size: 13px; cursor: pointer; background: {{cm.bg}}; color: {{cm.fg}}">월</button>
 </div>
 </div>
+</div>
+<sc-if value="{{isWeekList}}" hint-placeholder-val="{{ true }}">
 <sc-for list="{{days}}" as="d" hint-placeholder-count="5">
 <div style="display: flex; flex-wrap: wrap; gap: 18px; padding: 16px 0; border-bottom: 1px solid {{th.line}}">
 <div style="display: flex; align-items: flex-start; gap: 6px; width: 120px; flex: none">
-<span style="font-size: 60px; line-height: 0.9; font-weight: 800; letter-spacing: -0.05em; color: {{d.numColor}}">{{d.n}}</span>
+<span style="font-family: {{num}}; font-size: 44px; line-height: 0.9; font-weight: 500; letter-spacing: -0.04em; color: {{d.numColor}}">{{d.n}}</span>
 <span style="font-size: 15px; font-weight: 700; color: {{d.wColor}}">{{d.w}}</span>
 </div>
 <div style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
 <sc-for list="{{d.events}}" as="e" hint-placeholder-count="2">
-<div style="display: flex; gap: 14px; align-items: center; border-radius: 12px; padding: 10px 14px; background: {{th.card}}; border: 1px solid {{th.line}}">
+<div style="display: flex; gap: 14px; align-items: center; border-radius: 8px; padding: 10px 14px; background: {{th.card}}; border: 1px solid {{th.line}}">
 <div style="width: 104px; flex: none; white-space: nowrap; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums">{{e.start}}<span style="font-size: 12px; font-weight: 400; color: {{th.mute}}"> – {{e.end}}</span></div>
 <div style="width: 2px; height: 34px; flex: none; background: {{e.c}}"></div>
 <div style="min-width: 0"><div style="font-size: 12px; font-weight: 600; color: {{e.c}}">{{e.tag}}</div><div class="one" style="font-weight: 600">{{e.t}}</div></div>
 </div>
 </sc-for>
 <sc-if value="{{d.empty}}" hint-placeholder-val="{{ false }}">
-<div style="border-radius: 12px; padding: 14px; font-size: 13px; color: {{th.mute}}; border: 1px dashed {{th.line}}">비어 있는 날이에요</div>
+<div style="border-radius: 8px; padding: 14px; font-size: 13px; color: {{th.mute}}; border: 1px dashed {{th.line}}">비어 있는 날이에요</div>
 </sc-if>
 </div>
 </div>
 </sc-for>
+</sc-if>
+<sc-if value="{{isMonth}}" hint-placeholder-val="{{ false }}">
+<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-top: 12px; font-size: 12px; color: {{th.mute}}"><span style="padding: 0 8px">월</span><span style="padding: 0 8px">화</span><span style="padding: 0 8px">수</span><span style="padding: 0 8px">목</span><span style="padding: 0 8px">금</span><span style="padding: 0 8px">토</span><span style="padding: 0 8px">일</span></div>
+<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 6px">
+<sc-for list="{{monthCells}}" as="c" hint-placeholder-count="35">
+<div style="min-height: 104px; min-width: 0; box-sizing: border-box; border-radius: 8px; padding: 6px; background: {{th.card}}; border: 1px solid {{th.line}}; opacity: {{c.op}}">
+<div style="display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; border-radius: 13px; font-size: 13px; font-weight: 700; background: {{c.bg}}; color: {{c.fg}}">{{c.n}}</div>
+<sc-for list="{{c.ev}}" as="e" hint-placeholder-count="1">
+<div class="one" style="margin-top: 4px; border-radius: 6px; padding: 2px 6px; font-size: 11px; border-left: 3px solid {{e.c}}; background: {{th.side}}">{{e.t}}</div>
+</sc-for>
+<div style="margin-top: 4px; font-size: 11px; color: {{th.mute}}">{{c.more}}</div>
+</div>
+</sc-for>
+</div>
+</sc-if>
 </div>
 </sc-if>
 
@@ -169,30 +205,30 @@ button,input,textarea{font-family:inherit}
 <section style="flex: 3 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
 <div style="display: flex; gap: 6px; flex-wrap: wrap">
 <sc-for list="{{plans}}" as="p" hint-placeholder-count="3">
-<span style="border-radius: 999px; padding: 7px 14px; font-size: 13px; white-space: nowrap; background: {{p.bg}}; color: {{p.fg}}; border: 1px solid {{th.line}}">{{p.name}}</span>
+<span style="border-radius: 8px; padding: 7px 14px; font-size: 13px; white-space: nowrap; background: {{p.bg}}; color: {{p.fg}}; border: 1px solid {{th.line}}">{{p.name}}</span>
 </sc-for>
 </div>
 <div>
-<h1 style="margin: 0; font-size: 32px; font-weight: 800; letter-spacing: -0.03em">알고리즘 실력 올리기</h1>
+<h1 style="margin: 0; font-size: 32px; font-weight: 650; letter-spacing: -0.02em">알고리즘 실력 올리기</h1>
 <div style="color: {{th.mute}}; margin-top: 6px">12월 14일 – 27일 · 우선순위 높음</div>
 </div>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px">
-<div style="border-radius: 14px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}"><div style="font-size: 12px; color: {{th.mute}}">이렇게 되면 성공</div><div style="font-weight: 600; margin-top: 4px; line-height: 1.45">2주 동안 그래프·DP 문제 20개를 혼자 풀기</div></div>
-<div style="border-radius: 14px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}"><div style="font-size: 12px; color: {{th.mute}}">예상 시간 / 실제</div><div style="font-weight: 600; margin-top: 4px">10시간 / 6시간 50분</div><div style="height: 6px; border-radius: 3px; margin-top: 8px; background: {{th.line}}"><div style="width: 68%; height: 6px; border-radius: 3px; background: {{th.dark}}"></div></div></div>
+<div style="border-radius: 8px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}"><div style="font-size: 12px; color: {{th.mute}}">이렇게 되면 성공</div><div style="font-weight: 600; margin-top: 4px; line-height: 1.45">2주 동안 그래프·DP 문제 20개를 혼자 풀기</div></div>
+<div style="border-radius: 8px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}"><div style="font-size: 12px; color: {{th.mute}}">예상 시간 / 실제</div><div style="font-weight: 600; margin-top: 4px">10시간 / 6시간 50분</div><div style="height: 6px; border-radius: 3px; margin-top: 8px; background: {{th.line}}"><div style="width: 68%; height: 6px; border-radius: 3px; background: {{th.dark}}"></div></div></div>
 </div>
 <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
-<label style="flex: 1 1 180px; display: flex; align-items: center; gap: 8px; border-radius: 999px; padding: 0 14px; min-height: 40px; background: {{th.card}}; border: 1px solid {{th.line}}; color: {{th.mute}}">
+<label style="flex: 1 1 180px; display: flex; align-items: center; gap: 8px; border-radius: 8px; padding: 0 14px; min-height: 40px; background: {{th.card}}; border: 1px solid {{th.line}}; color: {{th.mute}}">
 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
 <input placeholder="할 일 검색" aria-label="할 일 검색" style="border: 0; outline: 0; background: transparent; font: inherit; width: 100%; color: {{th.ink}}"></label>
 <sc-for list="{{filters}}" as="f" hint-placeholder-count="4">
-<button onClick="{{f.pick}}" style="border-radius: 999px; min-height: 40px; padding: 0 14px; font-size: 13px; white-space: nowrap; cursor: pointer; background: {{f.bg}}; color: {{f.fg}}; border: 1px solid {{th.line}}">{{f.label}}</button>
+<button onClick="{{f.pick}}" style="border-radius: 8px; min-height: 40px; padding: 0 14px; font-size: 13px; white-space: nowrap; cursor: pointer; background: {{f.bg}}; color: {{f.fg}}; border: 1px solid {{th.line}}">{{f.label}}</button>
 </sc-for>
 </div>
 <div style="font-size: 12px; color: {{th.mute}}">마감일 빠른 순 · 같으면 우선순위 높은 순</div>
 <div style="display: flex; flex-direction: column; gap: 6px">
 <sc-for list="{{planTasks}}" as="t" hint-placeholder-count="5">
-<div style="display: flex; gap: 12px; align-items: center; border-radius: 12px; padding: 12px 14px; background: {{th.card}}; border: 1px solid {{th.line}}">
-<button onClick="{{t.toggle}}" aria-label="완료 표시" style="flex: none; width: 22px; height: 22px; border-radius: 7px; padding: 0; cursor: pointer; font-size: 12px; border: 1.5px solid {{t.ring}}; background: {{t.fill}}; color: {{th.darkInk}}">{{t.mark}}</button>
+<div style="display: flex; gap: 12px; align-items: center; border-radius: 8px; padding: 12px 14px; background: {{th.card}}; border: 1px solid {{th.line}}">
+<button onClick="{{t.toggle}}" aria-label="완료 표시" style="flex: none; width: 22px; height: 22px; border-radius: 50%; padding: 0; cursor: pointer; font-size: 12px; border: 1.5px solid {{t.ring}}; background: {{t.fill}}; color: {{th.darkInk}}">{{t.mark}}</button>
 <span class="one" style="flex: 1; min-width: 0; text-decoration: {{t.deco}}; opacity: {{t.op}}">{{t.title}}</span>
 <span style="font-size: 12px; white-space: nowrap; color: {{t.noteColor}}">{{t.due}}</span>
 <span style="font-size: 12px; white-space: nowrap; border-radius: 6px; padding: 2px 8px; background: {{th.chip}}; color: {{th.chipInk}}">{{t.pri}}</span>
@@ -200,7 +236,7 @@ button,input,textarea{font-family:inherit}
 </sc-for>
 </div>
 </section>
-<aside style="flex: 2 1 250px; min-width: 0; align-self: flex-start; border-radius: 18px; padding: 18px; background: {{th.card}}; border: 1px solid {{th.line}}">
+<aside style="flex: 2 1 250px; min-width: 0; align-self: flex-start; border-radius: 10px; padding: 18px; background: {{th.card}}; border: 1px solid {{th.line}}">
 <div style="font-weight: 700">이 계획이 걸어온 길</div>
 <div style="font-size: 12px; color: {{th.mute}}; margin: 4px 0 14px">고쳐도 처음 세운 계획은 그대로 남아요</div>
 <sc-for list="{{revs}}" as="r" hint-placeholder-count="3">
@@ -217,24 +253,24 @@ button,input,textarea{font-family:inherit}
 <div style="display: flex; flex-direction: column; gap: 18px">
 <div>
 <div style="font-size: 13px; color: {{th.mute}}">12월 14일 – 20일</div>
-<h1 style="margin: 4px 0 0; font-size: 32px; font-weight: 800; letter-spacing: -0.03em">이번 주는 어땠나요</h1>
+<h1 style="margin: 4px 0 0; font-size: 32px; font-weight: 650; letter-spacing: -0.02em">이번 주는 어땠나요</h1>
 </div>
 <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px">
 <sc-for list="{{stats}}" as="s" hint-placeholder-count="7">
-<button onClick="{{s.pick}}" style="text-align: left; cursor: pointer; border-radius: 14px; padding: 12px 14px; min-height: 78px; background: {{s.bg}}; color: {{s.fg}}; border: 1px solid {{th.line}}">
+<button onClick="{{s.pick}}" style="text-align: left; cursor: pointer; border-radius: 8px; padding: 12px 14px; min-height: 78px; background: {{s.bg}}; color: {{s.fg}}; border: 1px solid {{th.line}}">
 <div style="font-size: 12px; opacity: 0.8">{{s.label}}</div>
-<div style="font-size: 24px; font-weight: 800; letter-spacing: -0.03em; margin-top: 4px; white-space: nowrap">{{s.val}}</div>
+<div style="font-family: {{num}}; font-size: 22px; font-weight: 500; margin-top: 4px; white-space: nowrap">{{s.val}}</div>
 </button>
 </sc-for>
 </div>
-<div style="border-radius: 16px; padding: 14px 16px; background: {{th.side}}">
+<div style="border-radius: 10px; padding: 14px 16px; background: {{th.side}}">
 <div style="font-size: 13px; font-weight: 600">'{{evLabel}}' 숫자는 이 기록들에서 나왔어요</div>
 <sc-for list="{{evidence}}" as="e" hint-placeholder-count="3">
 <div style="display: flex; justify-content: space-between; gap: 10px; border-radius: 10px; padding: 10px 12px; margin-top: 6px; font-size: 13px; background: {{th.card}}"><span class="one">{{e.t}}</span><span style="color: {{th.mute}}; white-space: nowrap">{{e.m}}</span></div>
 </sc-for>
 </div>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px">
-<figure style="margin: 0; border-radius: 18px; padding: 18px; background: {{th.card}}; border: 1px solid {{th.line}}">
+<figure style="margin: 0; border-radius: 10px; padding: 18px; background: {{th.card}}; border: 1px solid {{th.line}}">
 <figcaption><b>하루의 기분</b><div style="font-size: 12px; color: {{th.mute}}; margin-top: 2px">일기에 고른 기분을 이어 봤어요</div></figcaption>
 <div style="display: flex; gap: 8px; margin-top: 14px">
 <div style="display: flex; flex-direction: column; justify-content: space-between; height: 140px; font-size: 11px; color: {{th.mute}}; white-space: nowrap"><span>가벼움</span><span>보통</span><span>무거움</span></div>
@@ -247,7 +283,7 @@ button,input,textarea{font-family:inherit}
 </div>
 <div style="display: flex; justify-content: space-between; padding-left: 52px; margin-top: 8px; font-size: 11px; color: {{th.mute}}"><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span><span>일</span></div>
 </figure>
-<figure style="margin: 0; border-radius: 18px; padding: 18px; background: {{th.card}}; border: 1px solid {{th.line}}">
+<figure style="margin: 0; border-radius: 10px; padding: 18px; background: {{th.card}}; border: 1px solid {{th.line}}">
 <figcaption style="display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap"><div style="flex: 1"><b>예상한 시간 vs 실제 시간</b><div style="font-size: 12px; color: {{th.mute}}; margin-top: 2px">막대가 더 길면 예상보다 오래 걸린 날</div></div>
 <span style="display: flex; gap: 10px; font-size: 11px; color: {{th.mute}}"><span><span style="display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: {{th.acc}}"></span> 예상</span><span><span style="display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: {{th.dark}}"></span> 실제</span></span></figcaption>
 <div role="img" aria-label="요일별 예상 시간과 실제 시간 막대그래프" style="display: flex; align-items: flex-end; gap: 10px; height: 140px; margin-top: 14px; border-bottom: 1px solid {{th.line}}">
@@ -262,25 +298,25 @@ button,input,textarea{font-family:inherit}
 </figure>
 </div>
 <div style="display: flex; flex-wrap: wrap; gap: 14px">
-<article style="flex: 3 1 380px; min-width: 0; border-radius: 18px; padding: 20px 22px; background: {{th.card}}; border: 1px solid {{th.line}}; display: flex; flex-direction: column; gap: 14px">
+<article style="flex: 3 1 380px; min-width: 0; border-radius: 10px; padding: 20px 22px; background: {{th.card}}; border: 1px solid {{th.line}}; display: flex; flex-direction: column; gap: 14px">
 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
 <b>이번 주 일기</b>
 <span style="margin-left: auto; font-size: 12px; color: {{th.mute}}">오늘 기분</span>
 <sc-for list="{{moods}}" as="m" hint-placeholder-count="3">
-<button onClick="{{m.pick}}" style="border-radius: 999px; min-height: 32px; padding: 0 12px; font-size: 12px; white-space: nowrap; cursor: pointer; background: {{m.bg}}; color: {{m.fg}}; border: 1px solid {{th.line}}">{{m.label}}</button>
+<button onClick="{{m.pick}}" style="border-radius: 8px; min-height: 32px; padding: 0 12px; font-size: 12px; white-space: nowrap; cursor: pointer; background: {{m.bg}}; color: {{m.fg}}; border: 1px solid {{th.line}}">{{m.label}}</button>
 </sc-for>
 </div>
 <div><div style="font-size: 12px; color: {{th.mute}}">잘 된 것</div><p style="margin: 4px 0 0; line-height: 1.65">러닝은 세 번 다 지켰다. 아침에 먼저 해 두니까 하루가 덜 밀렸다.</p></div>
 <div><div style="font-size: 12px; color: {{th.mute}}">아쉬운 것</div><p style="margin: 4px 0 0; line-height: 1.65">그래프 문제를 바로 풀려다가 오래 막혔다. 예상보다 1시간 넘게 더 걸렸다.</p></div>
 </article>
-<div style="flex: 2 1 260px; min-width: 0; border-radius: 18px; padding: 20px; background: {{th.dark}}; color: {{th.darkInk}}">
+<div style="flex: 2 1 260px; min-width: 0; border-radius: 10px; padding: 20px; background: {{th.dark}}; color: {{th.darkInk}}">
 <div style="font-size: 12px; opacity: 0.75">다음 주엔 이렇게</div>
 <div style="font-size: 19px; font-weight: 700; line-height: 1.45; margin: 8px 0 16px">그래프 문제는 개념부터 정리하고 풀기</div>
 <sc-if value="{{carried}}" hint-placeholder-val="{{ false }}">
-<div style="font-size: 13px; line-height: 1.5; border-radius: 12px; padding: 10px 12px; border: 1px solid {{th.darkLine}}">'알고리즘 실력 올리기'에 할 일로 들어갔어요 · 12월 21일</div>
+<div style="font-size: 13px; line-height: 1.5; border-radius: 8px; padding: 10px 12px; border: 1px solid {{th.darkLine}}">'알고리즘 실력 올리기'에 할 일로 들어갔어요 · 12월 21일</div>
 </sc-if>
 <sc-if value="{{notCarried}}" hint-placeholder-val="{{ true }}">
-<button onClick="{{carry}}" style="width: 100%; min-height: 44px; border: 0; border-radius: 999px; font-weight: 600; cursor: pointer; background: {{th.acc}}; color: {{th.accInk}}">다음 주 계획에 넣기</button>
+<button onClick="{{carry}}" style="width: 100%; min-height: 44px; border: 0; border-radius: 8px; font-weight: 600; cursor: pointer; background: {{th.acc}}; color: {{th.accInk}}">다음 주 계획에 넣기</button>
 </sc-if>
 </div>
 </div>
@@ -290,14 +326,14 @@ button,input,textarea{font-family:inherit}
 <sc-if value="{{isNotes}}" hint-placeholder-val="{{ false }}">
 <div class="row" style="display: flex; gap: 28px; flex: 1; min-height: 0">
 <section class="scr" style="flex: 3 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 14px">
-<h1 style="margin: 0; font-size: 32px; font-weight: 800; letter-spacing: -0.03em">메모</h1>
-<div style="border-radius: 18px; padding: 14px 16px; background: {{th.card}}; border: 1.5px solid {{th.dark}}">
+<h1 style="margin: 0; font-size: 32px; font-weight: 650; letter-spacing: -0.02em">메모</h1>
+<div style="border-radius: 10px; padding: 14px 16px; background: {{th.card}}; border: 1.5px solid {{th.dark}}">
 <textarea aria-label="새 메모" placeholder="떠오른 걸 바로 적어 두세요" rows="2" style="width: 100%; box-sizing: border-box; border: 0; outline: 0; resize: none; background: transparent; font: inherit; font-size: 15px; line-height: 1.6; color: {{th.ink}}"></textarea>
 <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px">
 <span style="font-size: 12px; border-radius: 6px; padding: 3px 8px; background: {{th.chip}}; color: {{th.chipInk}}"># 태그</span>
 <span style="font-size: 12px; border-radius: 6px; padding: 3px 8px; background: {{th.chip}}; color: {{th.chipInk}}">[[ 계획·할 일 연결</span>
 <span style="font-size: 12px; border-radius: 6px; padding: 3px 8px; background: {{th.chip}}; color: {{th.chipInk}}">☐ 체크리스트</span>
-<button style="margin-left: auto; border: 0; border-radius: 999px; min-height: 36px; padding: 0 16px; font-weight: 600; cursor: pointer; background: {{th.dark}}; color: {{th.darkInk}}">남기기</button>
+<button style="margin-left: auto; border: 0; border-radius: 8px; min-height: 36px; padding: 0 16px; font-weight: 600; cursor: pointer; background: {{th.dark}}; color: {{th.darkInk}}">남기기</button>
 </div>
 </div>
 <div class="scr" style="flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px">
@@ -305,7 +341,7 @@ button,input,textarea{font-family:inherit}
 <div style="display: flex; flex-direction: column; gap: 8px">
 <div style="font-size: 12px; font-weight: 600; color: {{th.mute}}; padding: 6px 2px 0">{{g.label}}</div>
 <sc-for list="{{g.items}}" as="m" hint-placeholder-count="2">
-<div style="border-radius: 16px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}">
+<div style="border-radius: 10px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}">
 <div style="display: flex; gap: 8px; align-items: center; font-size: 11px; color: {{th.mute}}"><span>{{m.time}}</span><span style="margin-left: auto; color: {{m.c}}; font-weight: 600">#{{m.tag}}</span></div>
 <div style="line-height: 1.65; margin-top: 6px">{{m.body}}</div>
 <sc-for list="{{m.checks}}" as="c" hint-placeholder-count="0">
@@ -321,20 +357,20 @@ button,input,textarea{font-family:inherit}
 </div>
 </section>
 <aside class="scr" style="flex: 2 1 0; min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px">
-<div style="border-radius: 18px; padding: 16px 18px; background: {{th.card}}; border: 1px solid {{th.line}}">
+<div style="border-radius: 10px; padding: 16px 18px; background: {{th.card}}; border: 1px solid {{th.line}}">
 <b>기록한 날</b><div style="font-size: 12px; color: {{th.mute}}; margin: 2px 0 12px">최근 12주 · 진할수록 많이 남긴 날</div>
 <div role="img" aria-label="최근 12주 동안 메모와 기록을 남긴 날의 분포" style="display: grid; grid-template-rows: repeat(7, 13px); grid-auto-flow: column; grid-auto-columns: 13px; gap: 3px">
 <sc-for list="{{heat}}" as="h" hint-placeholder-count="84"><span style="border-radius: 3px; background: {{h.c}}; opacity: {{h.o}}"></span></sc-for>
 </div>
 <div style="font-size: 12px; margin-top: 12px">이번 달 <b>19일</b> 기록 · 연속 <b>6일</b></div>
 </div>
-<div style="border-radius: 18px; padding: 16px 18px; background: {{th.card}}; border: 1px solid {{th.line}}">
+<div style="border-radius: 10px; padding: 16px 18px; background: {{th.card}}; border: 1px solid {{th.line}}">
 <b>태그</b>
 <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px">
-<sc-for list="{{tagList}}" as="t" hint-placeholder-count="6"><span style="font-size: 12px; white-space: nowrap; border-radius: 999px; padding: 4px 10px; background: {{th.side}}">#{{t.n}} <span style="color: {{th.mute}}">{{t.k}}</span></span></sc-for>
+<sc-for list="{{tagList}}" as="t" hint-placeholder-count="6"><span style="font-size: 12px; white-space: nowrap; border-radius: 8px; padding: 4px 10px; background: {{th.side}}">#{{t.n}} <span style="color: {{th.mute}}">{{t.k}}</span></span></sc-for>
 </div>
 </div>
-<div style="border-radius: 18px; padding: 16px 18px; background: {{th.chip}}; color: {{th.chipInk}}">
+<div style="border-radius: 10px; padding: 16px 18px; background: {{th.chip}}; color: {{th.chipInk}}">
 <div style="font-size: 12px; font-weight: 600">1년 전 오늘</div>
 <div style="margin-top: 6px; line-height: 1.55">아직 기록이 없어요. 오늘 남긴 메모가 내년 이맘때 여기 떠요.</div>
 </div>
@@ -346,27 +382,27 @@ button,input,textarea{font-family:inherit}
 <div style="display: flex; flex-direction: column; gap: 18px">
 <div style="display: flex; align-items: center; gap: 14px">
 <svg width="52" height="44" viewBox="0 0 24 20" aria-hidden="true"><path d="M2 4a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" fill="{{sp.c}}" fill-opacity="0.35" stroke="{{sp.c}}" stroke-width="1.2"></path></svg>
-<div><h1 style="margin: 0; font-size: 32px; font-weight: 800; letter-spacing: -0.03em">{{sp.name}}</h1><div style="color: {{th.mute}}; margin-top: 4px">할 일 {{sp.taskCount}}개 · 메모 {{sp.memoCount}}개</div></div>
-<button onClick="{{goPlan}}" style="margin-left: auto; border: 0; border-radius: 999px; min-height: 44px; padding: 0 18px; font-weight: 600; white-space: nowrap; cursor: pointer; background: {{th.dark}}; color: {{th.darkInk}}">+ 이 스페이스에 추가</button>
+<div><h1 style="margin: 0; font-size: 32px; font-weight: 650; letter-spacing: -0.02em">{{sp.name}}</h1><div style="color: {{th.mute}}; margin-top: 4px">할 일 {{sp.taskCount}}개 · 메모 {{sp.memoCount}}개</div></div>
+<button onClick="{{goPlan}}" style="margin-left: auto; border: 0; border-radius: 8px; min-height: 44px; padding: 0 18px; font-weight: 600; white-space: nowrap; cursor: pointer; background: {{th.dark}}; color: {{th.darkInk}}">+ 이 스페이스에 추가</button>
 </div>
 <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
-<div style="border-radius: 16px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}"><div style="font-size: 12px; color: {{th.mute}}">이번 주 쓴 시간</div><div style="font-size: 26px; font-weight: 800; margin-top: 4px; white-space: nowrap">{{sp.hours}}</div></div>
-<div style="border-radius: 16px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}"><div style="font-size: 12px; color: {{th.mute}}">남은 할 일</div><div style="font-size: 26px; font-weight: 800; margin-top: 4px; white-space: nowrap">{{sp.open}}개</div></div>
-<div style="border-radius: 16px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}"><div style="font-size: 12px; color: {{th.mute}}">연속 기록</div><div style="font-size: 26px; font-weight: 800; margin-top: 4px; white-space: nowrap">{{sp.streak}}</div></div>
+<div style="border-radius: 10px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}"><div style="font-size: 12px; color: {{th.mute}}">이번 주 쓴 시간</div><div style="font-family: {{num}}; font-size: 24px; font-weight: 500; margin-top: 4px; white-space: nowrap">{{sp.hours}}</div></div>
+<div style="border-radius: 10px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}"><div style="font-size: 12px; color: {{th.mute}}">남은 할 일</div><div style="font-family: {{num}}; font-size: 24px; font-weight: 500; margin-top: 4px; white-space: nowrap">{{sp.open}}개</div></div>
+<div style="border-radius: 10px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}"><div style="font-size: 12px; color: {{th.mute}}">연속 기록</div><div style="font-family: {{num}}; font-size: 24px; font-weight: 500; margin-top: 4px; white-space: nowrap">{{sp.streak}}</div></div>
 </div>
 <div style="display: flex; flex-wrap: wrap; gap: 24px">
 <section style="flex: 3 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
 <b>계획</b>
 <sc-for list="{{sp.plans}}" as="p" hint-placeholder-count="1">
-<div style="border-radius: 16px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}">
+<div style="border-radius: 10px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}">
 <div style="display: flex; align-items: center; gap: 10px"><b class="one" style="flex: 1">{{p.name}}</b><span style="font-size: 12px; color: {{th.mute}}; white-space: nowrap">{{p.when}}</span></div>
 <div style="display: flex; align-items: center; gap: 10px; margin-top: 10px"><div style="flex: 1; height: 6px; border-radius: 3px; background: {{th.line}}"><div style="height: 6px; border-radius: 3px; width: {{p.pct}}; background: {{sp.c}}"></div></div><span style="font-size: 12px; font-weight: 600">{{p.pct}}</span></div>
 </div>
 </sc-for>
 <b style="margin-top: 8px">할 일</b>
 <sc-for list="{{sp.tasks}}" as="t" hint-placeholder-count="2">
-<div style="display: flex; gap: 12px; align-items: center; border-radius: 12px; padding: 12px 14px; background: {{th.card}}; border: 1px solid {{th.line}}">
-<button onClick="{{t.toggle}}" aria-label="완료 표시" style="flex: none; width: 22px; height: 22px; border-radius: 7px; padding: 0; cursor: pointer; font-size: 12px; border: 1.5px solid {{t.ring}}; background: {{t.fill}}; color: {{th.darkInk}}">{{t.mark}}</button>
+<div style="display: flex; gap: 12px; align-items: center; border-radius: 8px; padding: 12px 14px; background: {{th.card}}; border: 1px solid {{th.line}}">
+<button onClick="{{t.toggle}}" aria-label="완료 표시" style="flex: none; width: 22px; height: 22px; border-radius: 50%; padding: 0; cursor: pointer; font-size: 12px; border: 1.5px solid {{t.ring}}; background: {{t.fill}}; color: {{th.darkInk}}">{{t.mark}}</button>
 <span class="one" style="flex: 1; min-width: 0; text-decoration: {{t.deco}}; opacity: {{t.op}}">{{t.title}}</span>
 <span style="font-size: 12px; white-space: nowrap; color: {{t.noteColor}}">{{t.due}}</span>
 </div>
@@ -375,32 +411,78 @@ button,input,textarea{font-family:inherit}
 <section style="flex: 2 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
 <b>메모</b>
 <sc-for list="{{sp.memos}}" as="m" hint-placeholder-count="2">
-<div style="border-radius: 16px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}">
+<div style="border-radius: 10px; padding: 14px 16px; background: {{th.card}}; border: 1px solid {{th.line}}">
 <div style="font-size: 11px; color: {{th.mute}}">{{m.day}} · {{m.time}}</div>
 <div style="line-height: 1.6; margin-top: 6px">{{m.body}}</div>
 </div>
 </sc-for>
 <sc-if value="{{sp.noMemo}}" hint-placeholder-val="{{ false }}">
-<div style="border-radius: 16px; padding: 14px 16px; font-size: 13px; color: {{th.mute}}; border: 1px dashed {{th.line}}">아직 이 스페이스에 남긴 메모가 없어요</div>
+<div style="border-radius: 10px; padding: 14px 16px; font-size: 13px; color: {{th.mute}}; border: 1px dashed {{th.line}}">아직 이 스페이스에 남긴 메모가 없어요</div>
 </sc-if>
 </section>
 </div>
 </div>
 </sc-if>
 
+<sc-if value="{{isHelp}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 18px; max-width: 780px">
+<button onClick="{{goSettings}}" style="align-self: flex-start; border: 0; background: transparent; cursor: pointer; font-size: 13px; padding: 6px 0; color: {{th.mute}}">‹ 설정으로</button>
+<div><h1 style="margin: 0; font-size: 30px; font-weight: 650; letter-spacing: -0.02em">사용법</h1><div style="color: {{th.mute}}; margin-top: 6px">계획하고(Plan), 하고(Do), 돌아보는(See) 순서대로 따라 해 보세요</div></div>
+<sc-for list="{{helpSteps}}" as="h" hint-placeholder-count="7">
+<div style="display: flex; gap: 16px; border-radius: 10px; padding: 16px 18px; background: {{th.card}}; border: 1px solid {{th.line}}">
+<div style="flex: none; width: 34px; height: 34px; border-radius: 17px; display: flex; align-items: center; justify-content: center; font-weight: 800; background: {{h.bg}}; color: {{h.fg}}">{{h.n}}</div>
+<div style="min-width: 0"><div style="font-size: 12px; font-weight: 600; color: {{th.mute}}">{{h.where}}</div><b style="display: block; margin-top: 2px">{{h.t}}</b><div style="font-size: 13px; line-height: 1.6; margin-top: 4px">{{h.b}}</div></div>
+</div>
+</sc-for>
+<div style="border-radius: 10px; padding: 16px 18px; background: {{th.side}}">
+<b>자주 묻는 것</b>
+<sc-for list="{{faq}}" as="q" hint-placeholder-count="3">
+<div style="padding-top: 12px"><div style="font-weight: 600">{{q.q}}</div><div style="font-size: 13px; line-height: 1.6; margin-top: 2px; color: {{th.mute}}">{{q.a}}</div></div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+
 <sc-if value="{{isSettings}}" hint-placeholder-val="{{ false }}">
 <div style="display: flex; flex-direction: column; gap: 24px; max-width: 780px">
-<h1 style="margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -0.03em">설정</h1>
+<h1 style="margin: 0; font-size: 30px; font-weight: 650; letter-spacing: -0.02em">설정</h1>
+<button onClick="{{goHelp}}" style="display: flex; align-items: center; gap: 14px; text-align: left; cursor: pointer; border-radius: 10px; padding: 16px 18px; background: {{th.chip}}; color: {{th.chipInk}}; border: 0">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" style="flex: none"><circle cx="12" cy="12" r="9"></circle><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17v.5"></path></svg>
+<span style="flex: 1"><b style="display: block">사용법 보기</b><span style="font-size: 13px">처음이라면 여기서 Plan-Do-See 쓰는 순서를 확인하세요</span></span><span aria-hidden="true" style="font-size: 18px">›</span></button>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<b>계정</b>
+<div style="border-radius: 10px; overflow: hidden; border: 1px solid {{th.line}}; background: {{th.card}}">
+<div style="display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid {{th.line}}"><span style="flex: 1">아이디</span><b style="font-family: {{num}}; font-weight: 500">{{userId}}</b></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid {{th.line}}; flex-wrap: wrap"><span style="flex: 1">비밀번호</span><button onClick="{{togglePw}}" style="border-radius: 6px; min-height: 36px; padding: 0 14px; cursor: pointer; background: {{th.card}}; color: {{th.ink}}; border: 1px solid {{th.line}}">바꾸기</button></div>
+<sc-if value="{{pwOpen}}" hint-placeholder-val="{{ false }}">
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 14px 16px; border-bottom: 1px solid {{th.line}}; background: {{th.side}}">
+<input type="password" aria-label="지금 비밀번호" placeholder="지금 비밀번호" style="min-height: 38px; border-radius: 6px; padding: 0 10px; font: inherit; border: 1px solid {{th.line}}; background: {{th.card}}; color: {{th.ink}}">
+<input type="password" aria-label="새 비밀번호" placeholder="새 비밀번호" style="min-height: 38px; border-radius: 6px; padding: 0 10px; font: inherit; border: 1px solid {{th.line}}; background: {{th.card}}; color: {{th.ink}}">
+<input type="password" aria-label="새 비밀번호 확인" placeholder="새 비밀번호 확인" style="min-height: 38px; border-radius: 6px; padding: 0 10px; font: inherit; border: 1px solid {{th.line}}; background: {{th.card}}; color: {{th.ink}}">
+<div style="grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; font-size: 12px; color: {{th.mute}}"><span style="flex: 1">바꾸면 다른 기기에 남아 있는 로그인도 모두 풀려요</span><button style="border: 0; border-radius: 6px; min-height: 36px; padding: 0 14px; font-weight: 600; cursor: pointer; background: {{th.dark}}; color: {{th.darkInk}}">저장</button></div>
+</div>
+</sc-if>
+<div style="display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid {{th.line}}"><span style="flex: 1">로그아웃</span><button onClick="{{goLogin}}" style="border-radius: 6px; min-height: 36px; padding: 0 14px; cursor: pointer; background: {{th.card}}; color: {{th.ink}}; border: 1px solid {{th.line}}">로그아웃</button></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 14px 16px; flex-wrap: wrap"><span style="flex: 1"><span style="display: block">계정 삭제</span><span style="font-size: 12px; color: {{th.mute}}">계정을 지우면 계획, 할 일, 기록, 메모가 모두 함께 지워지고 되돌릴 수 없어요</span></span><button onClick="{{askAcct}}" style="border-radius: 6px; min-height: 36px; padding: 0 14px; cursor: pointer; background: transparent; color: #D32F2F; border: 1.5px solid #D32F2F">계정 삭제</button></div>
+<sc-if value="{{acctConfirm}}" hint-placeholder-val="{{ false }}">
+<div role="alertdialog" aria-label="계정 삭제 확인" style="margin: 0 12px 12px; padding: 14px; border-radius: 8px; background: {{th.side}}; border: 1.5px solid #D32F2F; display: flex; flex-direction: column; gap: 10px">
+<b>정말 계정을 지울까요?</b>
+<label style="font-size: 12px; color: {{th.mute}}; display: flex; flex-direction: column; gap: 4px">확인을 위해 아이디를 입력하세요<input aria-label="아이디 입력" placeholder="{{userId}}" style="min-height: 38px; border-radius: 6px; padding: 0 10px; font: inherit; border: 1px solid {{th.line}}; background: {{th.card}}; color: {{th.ink}}"></label>
+<div style="display: flex; gap: 8px; justify-content: flex-end"><button onClick="{{cancelAcct}}" style="border-radius: 6px; min-height: 36px; padding: 0 14px; cursor: pointer; background: {{th.card}}; color: {{th.ink}}; border: 1px solid {{th.line}}">취소</button><button style="border: 0; border-radius: 6px; min-height: 36px; padding: 0 14px; font-weight: 600; cursor: pointer; background: #D32F2F; color: #FFFFFF">계정과 자료 모두 지우기</button></div>
+</div>
+</sc-if>
+</div>
+</section>
 <section style="display: flex; flex-direction: column; gap: 10px">
 <label for="diary-title" style="font-weight: 700">다이어리 이름</label>
-<input id="diary-title" value="{{title}}" onChange="{{setTitle}}" maxlength="20" style="min-height: 46px; border-radius: 12px; padding: 0 14px; font: inherit; font-size: 15px; background: {{th.card}}; color: {{th.ink}}; border: 1px solid {{th.line}}">
+<input id="diary-title" value="{{title}}" onChange="{{setTitle}}" maxlength="20" style="min-height: 46px; border-radius: 8px; padding: 0 14px; font: inherit; font-size: 15px; background: {{th.card}}; color: {{th.ink}}; border: 1px solid {{th.line}}">
 <div style="font-size: 12px; color: {{th.mute}}">왼쪽 위에 보여요 · 20자까지</div>
 </section>
 <section style="display: flex; flex-direction: column; gap: 10px">
 <div><b>테마</b><div style="font-size: 13px; color: {{th.mute}}; margin-top: 4px">고르면 배경부터 버튼까지 전체 색이 바뀌어요</div></div>
 <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px">
 <sc-for list="{{themes}}" as="t" hint-placeholder-count="6">
-<button onClick="{{t.pick}}" style="text-align: left; cursor: pointer; padding: 0; overflow: hidden; border-radius: 16px; background: {{th.card}}; color: {{th.ink}}; border: {{t.ring}}">
+<button onClick="{{t.pick}}" style="text-align: left; cursor: pointer; padding: 0; overflow: hidden; border-radius: 10px; background: {{th.card}}; color: {{th.ink}}; border: {{t.ring}}">
 <div style="display: flex; height: 72px"><sc-for list="{{t.sw}}" as="c" hint-placeholder-count="5"><div style="flex: 1; background: {{c.c}}"></div></sc-for></div>
 <div style="padding: 12px 14px; display: flex; align-items: center"><b style="flex: 1">{{t.name}}</b><span style="font-size: 12px; color: {{th.mute}}">{{t.state}}</span></div>
 </button>
@@ -411,7 +493,7 @@ button,input,textarea{font-family:inherit}
 <b>글씨체</b>
 <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px">
 <sc-for list="{{fonts}}" as="f" hint-placeholder-count="4">
-<button onClick="{{f.pick}}" style="text-align: left; cursor: pointer; border-radius: 14px; padding: 14px; background: {{th.card}}; color: {{th.ink}}; border: {{f.ring}}">
+<button onClick="{{f.pick}}" style="text-align: left; cursor: pointer; border-radius: 8px; padding: 14px; background: {{th.card}}; color: {{th.ink}}; border: {{f.ring}}">
 <div style="font-family: {{f.css}}; font-size: 22px">가나다 Aa 16</div>
 <div style="font-size: 12px; color: {{th.mute}}; margin-top: 6px">{{f.name}}</div>
 </button>
@@ -420,16 +502,39 @@ button,input,textarea{font-family:inherit}
 </section>
 <section style="display: flex; flex-direction: column; gap: 10px">
 <b>글자 크기</b>
-<div style="display: flex; border-radius: 12px; overflow: hidden; border: 1px solid {{th.line}}; max-width: 360px">
+<div style="display: flex; border-radius: 8px; overflow: hidden; border: 1px solid {{th.line}}; max-width: 360px">
 <sc-for list="{{sizes}}" as="z" hint-placeholder-count="3">
 <button onClick="{{z.pick}}" style="flex: 1; min-height: 44px; border: 0; cursor: pointer; font-size: {{z.px}}; background: {{z.bg}}; color: {{z.fg}}">{{z.label}}</button>
 </sc-for>
 </div>
 </section>
-<section style="border-radius: 16px; overflow: hidden; border: 1px solid {{th.line}}; background: {{th.card}}">
+<section style="border-radius: 10px; overflow: hidden; border: 1px solid {{th.line}}; background: {{th.card}}">
 <div style="display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid {{th.line}}"><span style="flex: 1">한 주의 시작</span><b>월요일</b></div>
 <div style="display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid {{th.line}}"><span style="flex: 1">시간대</span><b>서울 (UTC+9)</b></div>
-<div style="display: flex; align-items: center; gap: 10px; padding: 14px 16px; flex-wrap: wrap"><span style="flex: 1">내 데이터 전체를 파일 하나로 받기</span><button style="border: 0; border-radius: 999px; min-height: 40px; padding: 0 16px; font-weight: 600; white-space: nowrap; cursor: pointer; background: {{th.dark}}; color: {{th.darkInk}}">내보내기 (.json)</button></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 14px 16px; flex-wrap: wrap"><span style="flex: 1">내 데이터 전체를 파일 하나로 받기</span><button style="border: 0; border-radius: 8px; min-height: 40px; padding: 0 16px; font-weight: 600; white-space: nowrap; cursor: pointer; background: {{th.dark}}; color: {{th.darkInk}}">내보내기 (.json)</button></div>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<div><b>계획 한번에 지우기</b><div style="font-size: 13px; color: {{th.mute}}; margin-top: 4px">고른 계획과 그 안의 할 일·실행 기록이 함께 지워져요. 지우기 전에 내보내기로 백업해 두세요.</div></div>
+<div style="border-radius: 10px; overflow: hidden; border: 1px solid {{th.line}}; background: {{th.card}}">
+<label style="display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 16px; border-bottom: 1px solid {{th.line}}; cursor: pointer"><input type="checkbox" checked="{{allSel}}" onChange="{{toggleAll}}" style="width: 18px; height: 18px"><b style="flex: 1">전체 선택</b><span style="font-size: 12px; color: {{th.mute}}">{{selCount}}개 선택됨</span></label>
+<sc-for list="{{delPlans}}" as="p" hint-placeholder-count="4">
+<label style="display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 16px; border-bottom: 1px solid {{th.line}}; cursor: pointer"><input type="checkbox" checked="{{p.on}}" onChange="{{p.toggle}}" style="width: 18px; height: 18px"><span class="one" style="flex: 1">{{p.name}}</span><span style="font-size: 12px; color: {{th.mute}}; white-space: nowrap">할 일 {{p.k}}개</span></label>
+</sc-for>
+<div style="display: flex; align-items: center; gap: 10px; padding: 12px 16px; flex-wrap: wrap">
+<span style="flex: 1; font-size: 13px; color: {{th.mute}}">{{delMsg}}</span>
+<button onClick="{{askDel}}" disabled="{{noSel}}" style="border-radius: 8px; min-height: 40px; padding: 0 16px; font-weight: 600; white-space: nowrap; cursor: pointer; background: transparent; color: #D32F2F; border: 1.5px solid #D32F2F; opacity: {{delOp}}">선택한 계획 지우기</button>
+</div>
+<sc-if value="{{confirmDel}}" hint-placeholder-val="{{ false }}">
+<div role="alertdialog" aria-label="계획 삭제 확인" style="margin: 0 12px 12px; border-radius: 8px; padding: 16px; background: {{th.side}}; border: 1.5px solid #D32F2F">
+<b>계획 {{selCount}}개를 지울까요?</b>
+<div style="font-size: 13px; line-height: 1.55; margin-top: 6px">계획에 들어 있는 할 일 {{selTasks}}개와 실행 기록, 완료 기록, 수정 이력이 함께 지워지고 되돌릴 수 없어요.</div>
+<div style="display: flex; gap: 8px; margin-top: 12px; justify-content: flex-end">
+<button onClick="{{cancelDel}}" style="border-radius: 8px; min-height: 40px; padding: 0 16px; cursor: pointer; background: {{th.card}}; color: {{th.ink}}; border: 1px solid {{th.line}}">취소</button>
+<button onClick="{{doDel}}" style="border: 0; border-radius: 8px; min-height: 40px; padding: 0 16px; font-weight: 600; cursor: pointer; background: #D32F2F; color: #FFFFFF">지우기</button>
+</div>
+</div>
+</sc-if>
+</div>
 </section>
 </div>
 </sc-if>
@@ -440,17 +545,17 @@ button,input,textarea{font-family:inherit}
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1120}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { view: 'today', theme: 'oasis', font: 'noto', size: 'm', title: '나의 Plan-Do-See', done: { t3: true }, stat: 'delay', filter: 'all', mood: 'mid', carried: false }; }
+  constructor(p) { super(p); this.state = { view: 'today', theme: 'paper', font: 'noto', size: 'm', title: '나의 Plan-Do-See', done: { t3: true }, stat: 'delay', filter: 'all', mood: 'mid', carried: false }; }
   renderVals() {
     const s = this.state, done = s.done;
     const W = 'rgba(255,255,255,0.35)';
     const P = (name, bd, side, win, acc, dark, o) => ({ name, bd, side, win, acc, dark, card: o.card || '#FFFFFF', ink: o.ink, mute: o.mute, line: o.line, accInk: o.accInk || o.ink, chip: o.chip, chipInk: o.chipInk || dark, hot: o.hot, darkInk: o.darkInk || '#FFFFFF', darkLine: o.darkLine || W,
       sw: [[bd, '배경'], [side, '사이드'], [win, '창'], [acc, '강조'], [dark, '포인트']].map(([c, l]) => ({ c, l, t: o.swInk && (l === '포인트' || l === '배경') ? '#FFFFFF' : o.ink })) });
     const T = {
+      paper: P('Paper & Red', '#E9E9E7', '#F7F7F7', '#FFFFFF', '#FBD9D3', '#161616', { card: '#FFFFFF', ink: '#161616', mute: '#6B6B6B', line: '#E7E7E7', chip: '#FDEDEA', chipInk: '#B8321F', hot: '#D63B26', swInk: 1 }),
       oasis: P('Muted Oasis', '#819B85', '#EAE5D3', '#F4F1E6', '#C3C0AA', '#52796C', { ink: '#1E2621', mute: '#58635C', line: '#DDD7C3', chip: '#E1E9E2', chipInk: '#2F5446', hot: '#A8432C', swInk: 1 }),
       lav: P('Lavender Mood', '#A49AB4', '#EEEAF0', '#F8F6F1', '#B9C4D2', '#6E6390', { ink: '#2A2733', mute: '#605B6C', line: '#E2DDE6', chip: '#ECE8F2', chipInk: '#4E4467', hot: '#A3434F', swInk: 1 }),
       ink: P('Oat & Ink', '#5A554F', '#E4E0D5', '#EFECE4', '#D42A19', '#111111', { card: '#F9F7F2', ink: '#111111', mute: '#5E5951', line: '#D7D2C5', accInk: '#FFFFFF', chip: '#E4E0D5', chipInk: '#111111', hot: '#D42A19', darkLine: 'rgba(255,255,255,0.3)', swInk: 1 }),
-      fog: P('Fog Blue', '#7F95A8', '#E4E9EE', '#F2F4F6', '#C9D3DC', '#34516E', { ink: '#18212B', mute: '#535E6A', line: '#D5DCE3', chip: '#E1E8EF', chipInk: '#26415C', hot: '#B83227', swInk: 1 }),
       rose: P('Rose White', '#F1E4E0', '#FBF6F4', '#FFFFFF', '#E9CFC7', '#9A5248', { card: '#FFFDFC', ink: '#2E2220', mute: '#6E5C57', line: '#EEDFDA', chip: '#F7EAE6', chipInk: '#7A3D34', hot: '#B3261E' }),
       night: P('Night', '#0E0F0E', '#161716', '#1B1C1B', '#A3A39E', '#C9D7A3', { card: '#242524', ink: '#EDEDEA', mute: '#A3A39E', line: '#353634', accInk: '#161716', chip: '#2E332A', chipInk: '#D5E2B2', hot: '#FF7A6B', darkInk: '#161716', darkLine: 'rgba(0,0,0,0.25)' })
     };
@@ -474,7 +579,7 @@ class Component extends DCLogic {
       { id: 't1', title: '알고리즘 문제 3개 풀기', tag: '공부', note: '지금 하는 중', due: '오늘 21:00', pri: '높음', est: '1.5시간' },
       { id: 't5', title: '읽던 책 30쪽', tag: '개인', note: '22:30 · 40분', due: '오늘 23:00', pri: '낮음', est: '40분' }
     ];
-    const tasks = raw.map((t) => { const d = !!done[t.id]; return { ...t, c: tc[t.tag],
+    const tasks = raw.map((t) => { const d = !!done[t.id]; return { ...t, c: tc[t.tag], chipBg: tc[t.tag] + '1F',
       ring: d ? th.dark : (t.late ? th.hot : th.mute), fill: d ? th.dark : 'transparent', mark: d ? '✓' : '',
       deco: d ? 'line-through' : 'none', op: d ? 0.5 : 1, noteColor: (t.late || t.block) ? th.hot : th.mute,
       toggle: () => this.setState({ done: { ...done, [t.id]: !d } }) }; });
@@ -482,7 +587,7 @@ class Component extends DCLogic {
     const planTasks = tasks.filter((t) => t.tag === '공부' || t.tag === '업무').filter((t) => f === 'all' || (f === 'open' && !done[t.id]) || (f === 'done' && done[t.id]) || (f === 'late' && t.late));
     const filters = [['all', '전체'], ['open', '진행 중'], ['done', '완료'], ['late', '지연']].map(([id, label]) => ({ label, bg: f === id ? th.dark : th.card, fg: f === id ? th.darkInk : th.ink, pick: () => this.setState({ filter: id }) }));
     const dates = [['14', '월'], ['15', '화'], ['16', '수'], ['17', '목'], ['18', '금'], ['19', '토'], ['20', '일']].map(([n, w]) => {
-      const on = n === '16'; return { n, w, bg: on ? th.dark : 'transparent', fg: on ? th.darkInk : th.ink, sub: on ? th.darkInk : th.mute }; });
+      const on = n === '16'; return { n, w, bg: on ? th.hot : 'transparent', fg: on ? '#FFFFFF' : th.ink, sub: on ? '#FFFFFF' : th.mute }; });
     const R = 36, y = (hm) => { const [h, m] = hm.split(':').map(Number); return (h - 7 + m / 60) * R; };
     const blk = (a, b, t, tag) => ({ t, time: a + ' – ' + b, c: tc[tag], top: y(a) + 'px', h: Math.max(y(b) - y(a), 36) + 'px' });
     const hours = Array.from({ length: 17 }, (_, i) => ({ label: String(7 + i).padStart(2, '0') + ':00', top: (i * R - 6 < 0 ? 0 : i * R - 6) + 'px' }));
@@ -534,14 +639,52 @@ class Component extends DCLogic {
     const spTasks = tasks.filter((t) => t.tag === spn);
     const spMemos = memoDays.flatMap((g) => g.items.map((m) => ({ ...m, day: g.label.split(' · ')[0] }))).filter((m) => m.tag === spn);
     const sp = { name: spn, c: tc[spn], plans: sd[0].map(([name, when, pct]) => ({ name, when, pct })), hours: sd[1], streak: sd[2], tasks: spTasks, taskCount: spTasks.length, open: spTasks.filter((t) => !done[t.id]).length, memos: spMemos, memoCount: spMemos.length, noMemo: spMemos.length === 0 };
+    const cal = s.cal || 'week', onC = { bg: th.dark, fg: th.darkInk }, offC = { bg: th.card, fg: th.ink };
+    const mev = { 2: [['러닝', '운동']], 4: [['러닝', '운동']], 7: [['이번 주 계획 세우기', '업무']], 9: [['러닝', '운동'], ['DP 정리', '공부']], 11: [['이번 주 돌아보기', '개인']], 14: [['이번 주 계획 세우기', '업무'], ['알고리즘 스터디', '공부']], 15: [['러닝', '운동'], ['강의 복습', '공부']], 16: [['러닝', '운동'], ['과제 6 스키마 설계', '업무'], ['알고리즘 문제 풀이', '공부']], 18: [['이번 주 돌아보기', '개인']], 21: [['이번 주 계획 세우기', '업무']], 27: [['알고리즘 계획 마감', '공부']] };
+    const monthCells = Array.from({ length: 35 }, (_, i) => { const dd = i - 1; const inM = dd >= 1 && dd <= 31; const n = inM ? dd : (dd < 1 ? 30 : dd - 31); const evs = (inM && mev[dd]) || []; const on = inM && dd === 16;
+      return { n, op: inM ? 1 : 0.45, bg: on ? th.dark : 'transparent', fg: on ? th.darkInk : th.ink, ev: evs.slice(0, 2).map(([t, tag]) => ({ t, c: tc[tag] })), more: evs.length > 2 ? '+' + (evs.length - 2) + '개 더' : '' }; });
+    const PL = [['p1', '알고리즘 실력 올리기', 5], ['p2', '아침 러닝 습관', 4], ['p3', '과제 6 완성', 6], ['p4', '한 달에 책 두 권', 3]];
+    const gone = s.gone || {}, sel = s.sel || {}, left = PL.filter(([id]) => !gone[id]);
+    const chosen = left.filter(([id]) => sel[id]);
+    const delPlans = left.map(([id, name, k]) => ({ name, k, on: !!sel[id], toggle: () => this.setState({ sel: { ...sel, [id]: !sel[id] }, confirmDel: false }) }));
+    const helpSteps = [
+      ['계획 · 할 일', '계획 만들기', '기간, 우선순위, 이렇게 되면 성공(성공 기준), 예상 시간을 정해요. 나중에 고쳐도 처음 세운 계획은 \'이 계획이 걸어온 길\'에 남아요.'],
+      ['계획 · 할 일', '할 일 넣기', '계획 안에 할 일을 추가하고 마감일, 우선순위, 태그, 예상 시간을 적어요. 검색과 필터로 원하는 것만 볼 수 있어요.'],
+      ['오늘', '하면서 기록하기', '할 일을 시작하면 타이머가 돌아가요. 끝내기를 누르면 실제로 걸린 시간이 타임라인 오른쪽 칸에 쌓여요.'],
+      ['오늘', '막히면 바로 남기기', '\'막혔어요\'를 누르고 이유를 한 줄 적어요. 돌아보기의 막힘 숫자가 이 기록에서 나와요.'],
+      ['돌아보기', '한 주 돌아보기', '숫자 카드를 누르면 그 숫자가 어떤 기록에서 나왔는지 보여요. 기분을 고르고 잘 된 것, 아쉬운 것을 적어요.'],
+      ['돌아보기', '다음 주로 넘기기', '\'다음 주엔 이렇게\'에 한 줄을 쓰고 \'다음 주 계획에 넣기\'를 누르면 계획의 할 일이 되고, 다음 주 오늘 화면에 다시 떠요.'],
+      ['메모 · 설정', '나에게 맞추기', '떠오른 생각은 메모에 #태그와 함께 남기고, 설정에서 이름, 테마, 글씨체, 글자 크기를 바꿔요.']
+    ].map(([where, t, b], i) => ({ n: i + 1, where, t, b, bg: i < 2 ? th.chip : (i < 4 ? th.dark : th.side), fg: i < 2 ? th.chipInk : (i < 4 ? th.darkInk : th.ink) }));
+    const faq = [
+      ['완료를 실수로 눌렀어요', '체크를 한 번 더 누르면 완료가 취소되고, 돌아보기 숫자도 함께 돌아가요.'],
+      ['다른 사람이 내 다이어리를 볼 수 있나요?', '로그인한 본인만 볼 수 있어요. 남의 계정 자료는 열리지 않아요.'],
+      ['기록을 옮기거나 백업하고 싶어요', '설정 › 내보내기(.json)로 내 자료 전체를 파일 하나로 받을 수 있어요.']
+    ].map(([q, a]) => ({ q, a }));
     const themes = Object.keys(T).map((k) => ({ name: T[k].name, sw: T[k].sw, state: s.theme === k ? '사용 중' : '', ring: s.theme === k ? '2px solid ' + th.ink : '1px solid ' + th.line, pick: () => this.setState({ theme: k }) }));
     const fonts = Object.keys(F).map((k) => ({ name: F[k][0], css: F[k][1], ring: s.font === k ? '2px solid ' + th.ink : '1px solid ' + th.line, pick: () => this.setState({ font: k }) }));
     const sizes = Object.keys(Z).map((k) => ({ label: Z[k][0], px: Z[k][2], bg: s.size === k ? th.dark : th.card, fg: s.size === k ? th.darkInk : th.ink, pick: () => this.setState({ size: k }) }));
     return {
+      isWeekList: cal === 'week', isMonth: cal === 'month', cw: cal === 'week' ? onC : offC, cm: cal === 'month' ? onC : offC,
+      calWeek: () => this.setState({ cal: 'week' }), calMonth: () => this.setState({ cal: 'month' }), monthCells,
+      delPlans, selCount: chosen.length, selTasks: chosen.reduce((a, x) => a + x[2], 0), allSel: left.length > 0 && chosen.length === left.length, noSel: chosen.length === 0, delOp: chosen.length ? 1 : 0.4,
+      toggleAll: () => { const all = left.length > 0 && chosen.length === left.length; const n = {}; left.forEach(([id]) => { n[id] = !all; }); this.setState({ sel: n, confirmDel: false }); },
+      askDel: () => this.setState({ confirmDel: true }), cancelDel: () => this.setState({ confirmDel: false }), confirmDel: !!s.confirmDel,
+      doDel: () => { const g = { ...gone }; chosen.forEach(([id]) => { g[id] = true; }); this.setState({ gone: g, sel: {}, confirmDel: false, delDone: chosen.length }); },
+      delMsg: s.delDone ? '계획 ' + s.delDone + '개를 지웠어요' : '지울 계획을 골라 주세요',
+      helpSteps, faq,
+      sumCards: [
+        { label: '일정', c: '#2F6FDB', d: 'M4 6h16v14H4zM4 10h16M9 3v4M15 3v4', n: '3', sub: '다음: 알고리즘 20:00', go: go('week') },
+        { label: '중요', c: th.hot, d: 'M12 3l9 16H3zM12 10v4M12 17v.5', n: '3', sub: '스키마 설계 18:00 마감', go: go('plan') },
+        { label: '할 일', c: th.mute, d: 'M9 11l3 3 8-8M20 12v7H4V5h11', n: '5', sub: '오늘 4 · 지연 1', go: go('plan') },
+        { label: '연속', c: '#2E8B57', d: 'M12 3c3 4 5 6 5 10a5 5 0 0 1-10 0c0-2 1-4 2-5 0 2 1 3 2 3 0-3 0-5 1-8z', n: '3일', sub: '러닝 · 3일째', go: go('diary') }
+      ],
       th, nav, tasks, planTasks, filters, dates, hours, planBlocks, doBlocks, days, stats, evidence, evLabel, moods, moodPts, moodDots, bars, memoDays, heat, themes, fonts, sizes, doneCount,
-      font: F[s.font][1], scale: Z[s.size][1], innerH: (v === 'today' || v === 'notes') ? (100 / Z[s.size][1]).toFixed(3) + '%' : 'auto', mainOv: (v === 'today' || v === 'notes') ? 'hidden' : 'auto', title: s.title, setTitle: (ev) => this.setState({ title: ev.target.value }),
-      isToday: v === 'today', isWeek: v === 'week', isPlan: v === 'plan', isDiary: v === 'diary', isNotes: v === 'notes', isSettings: v === 'settings',
-      goSettings: go('settings'), goNotes: go('notes'), goPlan: go('plan'),
+      num: "Inter, 'Noto Sans KR', sans-serif", userId: 'minji_pds', initial: 'M', crumb: ({ today: '오늘', week: '캘린더', plan: '계획 · 할 일', diary: '돌아보기', notes: '메모', space: '스페이스 · ' + (s.space || '공부'), settings: '설정', help: '사용법' })[v],
+      goLogin: () => {}, pwOpen: !!s.pwOpen, togglePw: () => this.setState({ pwOpen: !s.pwOpen }), acctConfirm: !!s.acctConfirm, askAcct: () => this.setState({ acctConfirm: true }), cancelAcct: () => this.setState({ acctConfirm: false }),
+      font: F[s.font][1], disp: s.font === 'noto' || s.font === 'myeongjo' ? "'Noto Serif KR', 'Nanum Myeongjo', serif" : F[s.font][1], scale: Z[s.size][1], innerH: (v === 'today' || v === 'notes') ? (100 / Z[s.size][1]).toFixed(3) + '%' : 'auto', mainOv: (v === 'today' || v === 'notes') ? 'hidden' : 'auto', title: s.title, setTitle: (ev) => this.setState({ title: ev.target.value }),
+      isToday: v === 'today', isWeek: v === 'week', isPlan: v === 'plan', isDiary: v === 'diary', isNotes: v === 'notes', isSettings: v === 'settings', isHelp: v === 'help', goHelp: go('help'),
+      goSettings: go('settings'), goWeek: go('week'), goNotes: go('notes'), goPlan: go('plan'),
       carried: s.carried, notCarried: !s.carried, carry: () => this.setState({ carried: true }),
       spaces: [['공부', 8], ['운동', 4], ['업무', 6], ['개인', 3]].map(([name, count]) => { const on = v === 'space' && s.space === name; return { name, count, c: tc[name], bg: on ? th.line : 'transparent', fw: on ? 600 : 400, go: () => this.setState({ view: 'space', space: name }) }; }),
       sp, isSpace: v === 'space',

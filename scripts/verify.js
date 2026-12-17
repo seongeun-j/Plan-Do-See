@@ -3,7 +3,8 @@
    사용법: 서버를 띄운 뒤  node scripts/verify.js [http://localhost:3000]
    - 이름이 '[검증]'으로 시작하는 계획과 2020년 1월 둘째 주 회고만 만들고, 끝나면 모두 지운다.
    - 본인의 실제 데이터는 건드리지 않는다. */
-require('dotenv').config({ quiet: true });
+require('dotenv').config({ quiet: true, path: process.env.ENV_FILE || '.env' });
+// 과제 7부터 API는 로그인이 필요하다 → 검증용 계정(vfy6_…)을 만들어 쓰고 끝나면 지운다 (자료는 CASCADE로 함께 삭제).
 const crypto = require('crypto');
 const { Pool, types } = require('pg');
 
@@ -17,8 +18,22 @@ function check(id, ok, detail = '') {
   if (ok) pass++; else failN++;
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}${detail ? '  — ' + detail : ''}`);
 }
+let COOKIE = '';
+const TEST_LOGIN = `vfy6_${crypto.randomBytes(3).toString('hex')}`;
+const TEST_PW = crypto.randomBytes(12).toString('hex');
+async function login() {
+  const res = await fetch(BASE + '/auth/signup', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ login_id: TEST_LOGIN, password: TEST_PW, password_confirm: TEST_PW }) });
+  if (res.status !== 201) throw new Error(`검증 계정 가입 실패 ${res.status}`);
+  COOKIE = res.headers.getSetCookie()[0].split(';')[0];
+}
+async function dropAccount() {
+  if (!COOKIE) return;
+  await fetch(BASE + '/auth/account', { method: 'DELETE', headers: { Cookie: COOKIE, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm_login_id: TEST_LOGIN }) });
+}
 async function api(method, path, body, headers = {}) {
-  const opt = { method, headers: { ...headers } };
+  const opt = { method, headers: { ...headers, Cookie: COOKIE } };
   if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
   const res = await fetch(BASE + '/api' + path, opt);
   const textBody = await res.text();
@@ -28,7 +43,7 @@ async function api(method, path, body, headers = {}) {
 const ok = async (...a) => { const r = await api(...a); if (r.status >= 400) throw new Error(`${a[0]} ${a[1]} → ${r.status} ${JSON.stringify(r.data)}`); return r.data; };
 const dayAdd = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL || '') ? false : { rejectUnauthorized: false } });
+const pool = new Pool({ connectionString: String(process.env.DATABASE_URL || '').trim().replace(/^(['"])(.*)\1$/, '$2'), ssl: /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL || '') ? false : { rejectUnauthorized: false }, ...(process.env.PGSCHEMA ? { options: `-c search_path=${process.env.PGSCHEMA}` } : {}) });
 
 async function cleanup() {
   await pool.query(`DELETE FROM retrospectives WHERE period_start = $1 AND period_end = $2`, TEST_WEEK);
@@ -39,6 +54,7 @@ async function cleanup() {
 
 async function main() {
   await cleanup();
+  await login();
   const { today } = await ok('GET', '/bootstrap');
   const yesterday = dayAdd(today, -1);
 
@@ -241,7 +257,7 @@ async function main() {
   const ex = await api('GET', '/export');
   const keys = ['exportedAt', 'schemaVersion', 'settings', 'spaces', 'plans', 'plan_revisions', 'tasks', 'task_completions', 'execution_logs', 'retrospectives', 'improvements', 'daily_moods', 'memos'];
   check('T06-C36 내보내기 JSON 한 파일', ex.status === 200 && /attachment; filename="plan-do-see-\d{8}\.json"/.test(ex.headers.get('content-disposition') || '') &&
-    keys.every((k) => k in ex.data) && ex.data.schemaVersion === 2 && ex.data.plans.some((p) => p.id === plan.id));
+    keys.every((k) => k in ex.data) && ex.data.schemaVersion === 3 && ex.data.plans.some((p) => p.id === plan.id));
   const p3 = await ok('GET', `/plans/${plan.id}`);
   check('T06-C35 다시 읽어도 같은 ID·날짜·값·단위', p3.id === plan.id && p3.start_date === today && p3.estimated_minutes === 600);
   const leaked = JSON.stringify(ex.data).includes(process.env.DATABASE_URL);
@@ -252,6 +268,7 @@ main()
   .catch((err) => { failN++; console.error('오류:', err.message); })
   .finally(async () => {
     await cleanup().catch((e) => console.error('정리 실패:', e.message));
+    await dropAccount().catch((e) => console.error('검증 계정 정리 실패:', e.message));
     await pool.end();
     console.log(`\n통과 ${pass} · 실패 ${failN}  (테스트 데이터는 모두 지웠어요)`);
     process.exitCode = failN ? 1 : 0;
