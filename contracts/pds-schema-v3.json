@@ -1,0 +1,222 @@
+{
+  "name": "pds-schema",
+  "version": 3,
+  "database": "PostgreSQL",
+  "conventions": {
+    "id": "uuid, gen_random_uuid() 기본값. 수정해도 ID는 바뀌지 않는다.",
+    "timestamp": "timestamptz로 UTC 저장. 화면 표시와 '오늘' 판정은 Asia/Seoul 기준으로 변환한다.",
+    "date": "date 타입(시간 없음)은 Asia/Seoul 기준 달력 날짜다.",
+    "duration": "모든 시간 값은 정수 분(minutes) 단위로 저장한다. 화면에서만 '1시간 30분' 형태로 바꾼다.",
+    "soft_delete": "할 일은 deleted_at을 채워 삭제한다. 집계에서는 deleted_at IS NULL인 것만 센다.",
+    "text_rendering": "사용자 입력 문자열은 HTML로 해석하지 않고 텍스트로만 렌더링한다 (XSS 방지).",
+    "ownership": "users를 제외한 모든 사용자 자료 테이블에 user_id NOT NULL FK → users.id ON DELETE CASCADE. 모든 조회·수정·삭제는 WHERE user_id = 세션의 사용자 id. 요청 본문·헤더·주소의 user_id는 무시한다. 남의 자료는 404로 응답한다."
+  },
+  "tables": {
+    "users": {
+      "description": "회원. 비밀번호는 bcrypt 해시만 저장한다.",
+      "columns": {
+        "id": "uuid PK",
+        "login_id": "varchar(30) NOT NULL UNIQUE — 소문자로 정규화해서 저장",
+        "password_hash": "text NOT NULL — bcrypt (cost 12, 솔트 자동)",
+        "password_changed_at": "timestamptz NOT NULL DEFAULT now()",
+        "created_at": "timestamptz NOT NULL DEFAULT now()"
+      }
+    },
+    "sessions": {
+      "description": "connect-pg-simple이 쓰는 세션 테이블 (sid, sess, expire). 로그아웃하면 행을 지우고, 비밀번호를 바꾸면 그 사용자의 다른 세션 행을 모두 지운다.",
+      "columns": {
+        "sid": "varchar PK",
+        "sess": "json NOT NULL — userId 포함",
+        "expire": "timestamp(6) NOT NULL"
+      }
+    },
+    "settings": {
+      "description": "사용자별 설정. 사용자당 한 행.",
+      "columns": {
+        "user_id": "uuid PK FK → users.id ON DELETE CASCADE",
+        "diary_title": "varchar(20) NOT NULL DEFAULT '나의 Plan-Do-See'",
+        "theme": "varchar(20) NOT NULL DEFAULT 'paper' — paper | oasis | lav | ink | rose | night",
+        "font": "varchar(20) NOT NULL DEFAULT 'noto' — noto | plex | gowun | myeongjo",
+        "font_size": "char(1) NOT NULL DEFAULT 'm' — s | m | l",
+        "updated_at": "timestamptz NOT NULL DEFAULT now()"
+      }
+    },
+    "spaces": {
+      "description": "공부·운동·업무·개인 같은 분류 폴더.",
+      "columns": {
+        "id": "uuid PK",
+        "user_id": "uuid NOT NULL FK → users.id ON DELETE CASCADE",
+        "name": "varchar(30) NOT NULL — UNIQUE (user_id, name)",
+        "color": "char(7) NOT NULL — #RRGGBB",
+        "sort_order": "int NOT NULL DEFAULT 0",
+        "created_at": "timestamptz NOT NULL DEFAULT now()"
+      }
+    },
+    "plans": {
+      "description": "계획(Plan). 현재 값만 담는다. 이전 값은 plan_revisions에 남는다.",
+      "columns": {
+        "id": "uuid PK",
+        "user_id": "uuid NOT NULL FK → users.id ON DELETE CASCADE",
+        "space_id": "uuid NULL FK → spaces.id ON DELETE SET NULL",
+        "title": "varchar(100) NOT NULL",
+        "start_date": "date NOT NULL",
+        "end_date": "date NOT NULL, CHECK (end_date >= start_date)",
+        "priority": "varchar(6) NOT NULL — high | medium | low",
+        "success_criteria": "text NOT NULL",
+        "estimated_minutes": "int NOT NULL CHECK (estimated_minutes >= 0)",
+        "created_at": "timestamptz NOT NULL DEFAULT now()",
+        "updated_at": "timestamptz NOT NULL DEFAULT now()"
+      }
+    },
+    "plan_revisions": {
+      "description": "계획 수정 이력 (T06-C08). 계획을 만들 때 revision_no=1로 처음 계획을 저장하고, 수정할 때마다 수정된 뒤의 값을 새 행으로 추가한다. 행은 수정·삭제하지 않는다.",
+      "columns": {
+        "id": "uuid PK",
+        "user_id": "uuid NOT NULL FK → users.id ON DELETE CASCADE",
+        "plan_id": "uuid NOT NULL FK → plans.id ON DELETE CASCADE",
+        "revision_no": "int NOT NULL",
+        "snapshot": "jsonb NOT NULL — 그 시점의 title, start_date, end_date, priority, success_criteria, estimated_minutes",
+        "changed_fields": "text[] NOT NULL DEFAULT '{}' — 처음 계획은 빈 배열",
+        "source_improvement_id": "uuid NULL FK → improvements.id — 회고 개선점 반영으로 생긴 수정이면 채운다",
+        "created_at": "timestamptz NOT NULL DEFAULT now()"
+      },
+      "constraints": [
+        "UNIQUE (plan_id, revision_no)"
+      ]
+    },
+    "tasks": {
+      "description": "계획에 속한 할 일.",
+      "columns": {
+        "id": "uuid PK",
+        "user_id": "uuid NOT NULL FK → users.id ON DELETE CASCADE",
+        "plan_id": "uuid NOT NULL FK → plans.id ON DELETE CASCADE",
+        "title": "varchar(200) NOT NULL",
+        "due_date": "date NULL — Asia/Seoul 기준 마감일",
+        "due_time": "time NULL — 마감 시각이 있으면",
+        "priority": "varchar(6) NOT NULL — high | medium | low",
+        "tags": "text[] NOT NULL DEFAULT '{}'",
+        "estimated_minutes": "int NOT NULL DEFAULT 0 CHECK (estimated_minutes >= 0)",
+        "planned_start": "timestamptz NULL — 오늘 타임라인 '계획' 칸 위치",
+        "status": "varchar(10) NOT NULL DEFAULT 'open' — open | done",
+        "source_improvement_id": "uuid NULL FK → improvements.id — 회고에서 넘어온 할 일",
+        "created_at": "timestamptz NOT NULL DEFAULT now()",
+        "updated_at": "timestamptz NOT NULL DEFAULT now()",
+        "deleted_at": "timestamptz NULL"
+      }
+    },
+    "task_completions": {
+      "description": "완료 기록. 완료 버튼을 두 번 눌러도 한 건만 남는다 (T06-C21, C22).",
+      "columns": {
+        "id": "uuid PK",
+        "user_id": "uuid NOT NULL FK → users.id ON DELETE CASCADE",
+        "task_id": "uuid NOT NULL FK → tasks.id ON DELETE CASCADE",
+        "idempotency_key": "uuid NOT NULL — 클라이언트가 완료 요청마다 생성해 헤더로 보낸다",
+        "completed_at": "timestamptz NOT NULL DEFAULT now()",
+        "undone_at": "timestamptz NULL — 완료 취소 시 채운다 (T06-C12)"
+      },
+      "constraints": [
+        "UNIQUE (idempotency_key)",
+        "UNIQUE INDEX ON task_completions (task_id) WHERE undone_at IS NULL — 살아 있는 완료 기록은 할 일당 1건"
+      ]
+    },
+    "execution_logs": {
+      "description": "실행 기록(Do). 계획 값을 덮어쓰지 않고 별도 행으로 쌓인다 (T06-C23~C27).",
+      "columns": {
+        "id": "uuid PK",
+        "user_id": "uuid NOT NULL FK → users.id ON DELETE CASCADE",
+        "task_id": "uuid NOT NULL FK → tasks.id ON DELETE CASCADE",
+        "started_at": "timestamptz NOT NULL",
+        "ended_at": "timestamptz NULL — 진행 중이면 NULL, CHECK (ended_at IS NULL OR ended_at >= started_at)",
+        "actual_minutes": "int NULL CHECK (actual_minutes >= 0) — 종료 시 계산해 저장",
+        "blocked_reason": "text NULL — 막힘 사유",
+        "created_at": "timestamptz NOT NULL DEFAULT now()"
+      }
+    },
+    "retrospectives": {
+      "description": "돌아보기(See). 기간 단위 일기.",
+      "columns": {
+        "id": "uuid PK",
+        "user_id": "uuid NOT NULL FK → users.id ON DELETE CASCADE",
+        "plan_id": "uuid NULL FK → plans.id ON DELETE SET NULL",
+        "period_start": "date NOT NULL",
+        "period_end": "date NOT NULL",
+        "went_well": "text NOT NULL DEFAULT ''",
+        "to_improve": "text NOT NULL DEFAULT ''",
+        "created_at": "timestamptz NOT NULL DEFAULT now()",
+        "updated_at": "timestamptz NOT NULL DEFAULT now()"
+      },
+      "constraints": [
+        "UNIQUE (user_id, plan_id, period_start, period_end)"
+      ]
+    },
+    "improvements": {
+      "description": "'다음 주엔 이렇게' 한 줄 (T06-C33). 반영하면 대상 계획에 할 일이 생기고 applied_* 가 채워진다.",
+      "columns": {
+        "id": "uuid PK",
+        "user_id": "uuid NOT NULL FK → users.id ON DELETE CASCADE",
+        "retrospective_id": "uuid NOT NULL FK → retrospectives.id ON DELETE CASCADE",
+        "text": "varchar(200) NOT NULL",
+        "applied_plan_id": "uuid NULL FK → plans.id",
+        "applied_task_id": "uuid NULL FK → tasks.id",
+        "applied_at": "timestamptz NULL",
+        "created_at": "timestamptz NOT NULL DEFAULT now()"
+      }
+    },
+    "daily_moods": {
+      "description": "하루의 기분 (돌아보기 꺾은선 그래프).",
+      "columns": {
+        "user_id": "uuid NOT NULL FK → users.id ON DELETE CASCADE",
+        "mood_date": "date NOT NULL — Asia/Seoul 기준",
+        "mood": "smallint NOT NULL CHECK (mood BETWEEN 1 AND 3) — 1 무거움, 2 보통, 3 가벼움",
+        "updated_at": "timestamptz NOT NULL DEFAULT now()"
+      },
+      "constraints": [
+        "PRIMARY KEY (user_id, mood_date)"
+      ]
+    },
+    "memos": {
+      "description": "빠른 메모 카드.",
+      "columns": {
+        "id": "uuid PK",
+        "user_id": "uuid NOT NULL FK → users.id ON DELETE CASCADE",
+        "body": "text NOT NULL",
+        "tags": "text[] NOT NULL DEFAULT '{}'",
+        "checklist": "jsonb NOT NULL DEFAULT '[]' — [{\"text\": string, \"done\": boolean}]",
+        "linked_plan_id": "uuid NULL FK → plans.id ON DELETE SET NULL",
+        "linked_task_id": "uuid NULL FK → tasks.id ON DELETE SET NULL",
+        "created_at": "timestamptz NOT NULL DEFAULT now()",
+        "updated_at": "timestamptz NOT NULL DEFAULT now()"
+      }
+    }
+  },
+  "relations": [
+    "spaces 1 — N plans",
+    "plans 1 — N plan_revisions",
+    "plans 1 — N tasks",
+    "tasks 1 — N task_completions (살아 있는 건 최대 1)",
+    "tasks 1 — N execution_logs",
+    "plans 1 — N retrospectives",
+    "retrospectives 1 — N improvements → (plans, tasks)",
+    "memos N — 1 plans / tasks (선택)"
+  ],
+  "aggregations": {
+    "scope": "회고 기간 [period_start, period_end]과 대상 계획(plan_id)의 할 일 중 deleted_at IS NULL인 것",
+    "plan_count": "T06-C28: 대상 할 일 수",
+    "done_count": "T06-C29: status = 'done'인 할 일 수",
+    "delayed_count": "T06-C30: status = 'open' AND due_date < (now() AT TIME ZONE 'Asia/Seoul')::date 인 할 일 수. 완료한 할 일은 세지 않는다.",
+    "blocked_count": "T06-C31: blocked_reason이 하나 이상 기록된 execution_logs를 가진 할 일 수 (할 일 기준 중복 제거)",
+    "estimated_minutes": "T06-C32: 대상 할 일 estimated_minutes 합계, 없으면 0",
+    "actual_minutes": "T06-C32: 대상 할 일의 execution_logs.actual_minutes 합계, 없으면 0",
+    "diff_minutes": "T06-C32: actual_minutes - estimated_minutes",
+    "evidence": "T06-C83: 각 집계 값마다 그 값을 만든 할 일 id(또는 실행 기록 id) 목록을 함께 돌려준다"
+  },
+  "sorting": {
+    "tasks_default": "due_date ASC NULLS LAST, priority (high > medium > low), created_at ASC, id ASC — 마지막 id가 tie-breaker"
+  },
+  "export": {
+    "format": "JSON 파일 하나 (T06-C36)",
+    "shape": "{ exportedAt, schemaVersion: 3, user: { login_id }, settings, spaces, plans, plan_revisions, tasks, task_completions, execution_logs, retrospectives, improvements, daily_moods, memos } — 비밀번호 해시와 세션은 넣지 않는다"
+  },
+  "migration_from_v2": "users·sessions 테이블 생성 → 모든 자료 테이블에 user_id 추가(NULL 허용) → 첫 계정 가입 후 기존 행의 user_id를 그 계정으로 채움 (T07-C100) → NOT NULL 제약 추가",
+  "bulk_delete": "설정 '계획 한번에 지우기': 선택한 plan id 중 user_id가 본인인 것만 한 트랜잭션에서 삭제 (CASCADE로 tasks·completions·logs·revisions 함께 삭제). 5일 관찰 중에는 쓰지 않는다."
+}
